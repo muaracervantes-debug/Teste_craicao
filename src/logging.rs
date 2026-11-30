@@ -11,9 +11,9 @@ static LOG_FILE: OnceLock<Mutex<File>> = OnceLock::new();
 /// Cria o arquivo de log ao lado do executável e instala um registrador de panics.
 pub fn init() -> io::Result<PathBuf> {
     let executable = std::env::current_exe()?;
-    let directory = executable.parent().ok_or_else(|| {
-        io::Error::other("Não foi possível determinar a pasta do executável.")
-    })?;
+    let directory = executable
+        .parent()
+        .ok_or_else(|| io::Error::other("Não foi possível determinar a pasta do executável."))?;
     let path = directory.join("teste_craicao.log");
     let file = OpenOptions::new().create(true).append(true).open(&path)?;
 
@@ -30,7 +30,10 @@ pub fn init() -> io::Result<PathBuf> {
             .map(|path| path.display().to_string())
             .unwrap_or_else(|error| format!("<indisponível: {error}>"))
     ));
-    info(format!("Argumentos: {:?}", std::env::args().collect::<Vec<_>>()));
+    info(format!(
+        "Argumentos: {:?}",
+        std::env::args().collect::<Vec<_>>()
+    ));
 
     std::panic::set_hook(Box::new(|panic_info| {
         error(format!("PANIC: {panic_info}"));

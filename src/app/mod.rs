@@ -165,7 +165,9 @@ impl State {
             "Upload das malhas (CPU): {:.3} ms",
             upload_time.as_secs_f64() * 1000.0
         ));
-        logging::info(format!("Blocos armazenados: {world_cpu_bytes} bytes (estimativa)"));
+        logging::info(format!(
+            "Blocos armazenados: {world_cpu_bytes} bytes (estimativa)"
+        ));
         logging::info(format!("Malhas CPU: {mesh_cpu_bytes} bytes"));
         logging::info(format!(
             "Buffers GPU: {} bytes (estimativa)",
@@ -205,7 +207,10 @@ impl State {
     }
 
     fn resize(&mut self, new_size: PhysicalSize<u32>) {
-        logging::info(format!("Janela redimensionada: {}x{}.", new_size.width, new_size.height));
+        logging::info(format!(
+            "Janela redimensionada: {}x{}.",
+            new_size.width, new_size.height
+        ));
         if new_size.width == 0 || new_size.height == 0 {
             self.size = new_size;
             return;

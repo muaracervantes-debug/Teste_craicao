@@ -21,7 +21,7 @@ use crate::{
     debug::window_title,
     mesh::ChunkMesh,
     renderer::{OrbitCamera, Renderer},
-    world::{generate_flat_world, World},
+    world::{World, generate_flat_world},
 };
 
 const INITIAL_CHUNK_RADIUS: i32 = 4;

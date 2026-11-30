@@ -24,6 +24,19 @@ Executar os testes:
 cargo test
 ```
 
+### Diagnóstico e comparação de tamanhos
+
+Ao iniciar, o programa imprime no terminal o tempo de geração do mundo, construção das malhas e upload dos buffers, além de estimativas de memória para blocos, malhas em CPU e buffers de geometria na GPU.
+
+O tamanho da região pode ser alterado pela variável de ambiente `CHUNK_RADIUS`. O valor padrão é 4 (9 × 9 chunks). Por exemplo, no PowerShell:
+
+```powershell
+$env:CHUNK_RADIUS = "8"
+cargo run --release
+```
+
+Isso gera uma região de 17 × 17 chunks. O valor aceito é limitado entre 0 e 32. Para comparar resultados, mantenha a mesma configuração de hardware e execute cada tamanho mais de uma vez.
+
 Verificar a formatação:
 
 ```bash
@@ -63,6 +76,8 @@ Cada chunk armazena seus blocos em memória contígua. A malha é combinada por 
 
 ## Escopo atual e próximos passos
 
-A região é estática nesta entrega. Ainda não há streaming, persistência, edição de blocos, Greedy Meshing, LOD ou geração procedural de relevo. Essas partes serão adicionadas depois da validação da representação básica e de testes de desempenho.
+A região é estática nesta entrega. Ainda não há streaming, persistência, edição de blocos, visualização das bordas dos chunks, Greedy Meshing, LOD ou geração procedural de relevo. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
+
+Em cada execução do workflow do GitHub Actions é publicado o executável Windows x64 como artefato `teste-craicao-windows-x64`, disponível por 14 dias na página da execução.
 
 Consulte `docs/ROADMAP.md` para acompanhar a evolução.

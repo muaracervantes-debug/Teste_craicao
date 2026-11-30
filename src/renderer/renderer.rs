@@ -60,6 +60,7 @@ pub struct Renderer {
     depth: DepthTarget,
     chunks: HashMap<ChunkCoord, GpuChunk>,
     triangle_count: usize,
+    gpu_memory_bytes: usize,
 }
 
 impl Renderer {
@@ -153,6 +154,7 @@ impl Renderer {
             depth: DepthTarget::new(device, width, height),
             chunks: HashMap::new(),
             triangle_count: 0,
+            gpu_memory_bytes: 0,
         }
     }
 
@@ -174,6 +176,8 @@ impl Renderer {
         });
 
         self.triangle_count += mesh.triangle_count();
+        self.gpu_memory_bytes +=
+            mesh.vertices.len() * size_of::<Vertex>() + mesh.indices.len() * size_of::<u32>();
         self.chunks.insert(
             coord,
             GpuChunk {
@@ -196,6 +200,12 @@ impl Renderer {
 
     pub fn triangle_count(&self) -> usize {
         self.triangle_count
+    }
+
+    /// Soma dos tamanhos dos buffers de vértices e índices enviados à GPU.
+    /// Não inclui alocação interna, alinhamento ou recursos auxiliares do driver.
+    pub fn gpu_memory_bytes(&self) -> usize {
+        self.gpu_memory_bytes
     }
 
     pub fn draw(

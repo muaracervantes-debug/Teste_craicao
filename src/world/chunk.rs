@@ -3,8 +3,7 @@ use super::{BlockId, BlockPos, ChunkCoord};
 /// Comprimento de cada eixo de um chunk. Mantido centralizado para permitir ajustes.
 pub const CHUNK_SIZE: i32 = 16;
 pub const CHUNK_SIZE_USIZE: usize = CHUNK_SIZE as usize;
-pub const CHUNK_VOLUME: usize =
-    CHUNK_SIZE_USIZE * CHUNK_SIZE_USIZE * CHUNK_SIZE_USIZE;
+pub const CHUNK_VOLUME: usize = CHUNK_SIZE_USIZE * CHUNK_SIZE_USIZE * CHUNK_SIZE_USIZE;
 
 /// Dados de um chunk em armazenamento contíguo.
 /// A ordem de indexação é X + SIZE * (Z + SIZE * Y).

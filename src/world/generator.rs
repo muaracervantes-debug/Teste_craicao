@@ -38,7 +38,10 @@ mod tests {
         assert_eq!(world.get_block(BlockPos::new(15, 0, 4)), BlockId::Ground);
         assert_eq!(world.get_block(BlockPos::new(16, 0, 4)), BlockId::Ground);
         assert_eq!(world.get_block(BlockPos::new(-1, 0, 4)), BlockId::Ground);
-        assert_eq!(world.get_block(BlockPos::new(-CHUNK_SIZE, 0, 4)), BlockId::Ground);
+        assert_eq!(
+            world.get_block(BlockPos::new(-CHUNK_SIZE, 0, 4)),
+            BlockId::Ground
+        );
     }
 
     #[test]

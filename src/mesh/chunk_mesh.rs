@@ -57,11 +57,8 @@ impl ChunkMesh {
                     let block_pos = chunk.block_world_position(x, y, z);
 
                     for (face_index, face) in FACES.iter().enumerate() {
-                        let neighbor = block_pos.offset(
-                            face.normal.x,
-                            face.normal.y,
-                            face.normal.z,
-                        );
+                        let neighbor =
+                            block_pos.offset(face.normal.x, face.normal.y, face.normal.z);
 
                         // Consulta o mundo, não apenas o chunk atual: isso remove
                         // corretamente as faces internas entre chunks vizinhos.
@@ -179,14 +176,10 @@ mod tests {
         world.insert_chunk(left);
         world.insert_chunk(right);
 
-        let left_mesh = ChunkMesh::build(
-            world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap(),
-            &world,
-        );
-        let right_mesh = ChunkMesh::build(
-            world.get_chunk(ChunkCoord::new(1, 0, 0)).unwrap(),
-            &world,
-        );
+        let left_mesh =
+            ChunkMesh::build(world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap(), &world);
+        let right_mesh =
+            ChunkMesh::build(world.get_chunk(ChunkCoord::new(1, 0, 0)).unwrap(), &world);
 
         assert_eq!(left_mesh.vertices.len(), 20);
         assert_eq!(right_mesh.vertices.len(), 20);

@@ -5,7 +5,10 @@ use glam::Mat4;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-use crate::{mesh::{ChunkMesh, Vertex}, world::ChunkCoord};
+use crate::{
+    mesh::{ChunkMesh, Vertex},
+    world::ChunkCoord,
+};
 
 struct GpuChunk {
     vertex_buffer: wgpu::Buffer,
@@ -72,22 +75,19 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
-        let camera_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("chunk-world-camera-layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(
-                            size_of::<CameraUniform>() as u64,
-                        ),
-                    },
-                    count: None,
-                }],
-            });
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("chunk-world-camera-layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(size_of::<CameraUniform>() as u64),
+                },
+                count: None,
+            }],
+        });
 
         let camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("chunk-world-camera-bind-group"),
@@ -156,12 +156,7 @@ impl Renderer {
         }
     }
 
-    pub fn upload_chunk(
-        &mut self,
-        device: &wgpu::Device,
-        coord: ChunkCoord,
-        mesh: &ChunkMesh,
-    ) {
+    pub fn upload_chunk(&mut self, device: &wgpu::Device, coord: ChunkCoord, mesh: &ChunkMesh) {
         if mesh.is_empty() {
             return;
         }
@@ -256,10 +251,8 @@ impl Renderer {
 
             for chunk in self.chunks.values() {
                 render_pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
-                render_pass.set_index_buffer(
-                    chunk.index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint32,
-                );
+                render_pass
+                    .set_index_buffer(chunk.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
             }
         }

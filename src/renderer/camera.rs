@@ -43,8 +43,7 @@ impl OrbitCamera {
             direction -= right;
         }
 
-        let fast = input.is_down(KeyCode::ShiftLeft)
-            || input.is_down(KeyCode::ShiftRight);
+        let fast = input.is_down(KeyCode::ShiftLeft) || input.is_down(KeyCode::ShiftRight);
         let speed = if fast { 100.0 } else { 45.0 };
 
         if direction.length_squared() > 0.0 {

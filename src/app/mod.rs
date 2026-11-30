@@ -44,10 +44,7 @@ struct State {
 }
 
 impl State {
-    async fn new(
-        display: OwnedDisplayHandle,
-        window: Arc<Window>,
-    ) -> Result<Self, Box<dyn Error>> {
+    async fn new(display: OwnedDisplayHandle, window: Arc<Window>) -> Result<Self, Box<dyn Error>> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(
             Box::new(display),
         ));
@@ -153,7 +150,8 @@ impl State {
 
         self.size = new_size;
         self.configure_surface();
-        self.renderer.resize(&self.device, new_size.width, new_size.height);
+        self.renderer
+            .resize(&self.device, new_size.width, new_size.height);
     }
 
     fn zoom_from_scroll(&mut self, delta: MouseScrollDelta) {
@@ -266,10 +264,7 @@ impl ApplicationHandler for App {
                 .expect("Não foi possível criar a janela."),
         );
 
-        match pollster::block_on(State::new(
-            event_loop.owned_display_handle(),
-            window,
-        )) {
+        match pollster::block_on(State::new(event_loop.owned_display_handle(), window)) {
             Ok(state) => {
                 state.window.request_redraw();
                 self.state = Some(state);

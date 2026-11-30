@@ -80,17 +80,28 @@ impl State {
             })?;
 
         let mut renderer = Renderer::new(&device, surface_format, size.width, size.height);
+        let generation_started = Instant::now();
         let world = generate_flat_world(INITIAL_CHUNK_RADIUS);
+        let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
 
         // A geração dos dados e das malhas acontece uma vez na inicialização.
         // A câmera não provoca reconstruções nem novas alocações de geometria.
+        let meshing_started = Instant::now();
         let mut generated_triangles = 0usize;
+        let mut mesh_cpu_bytes = 0usize;
+        let mut upload_time = Duration::ZERO;
         for chunk in world.chunks() {
             let mesh = ChunkMesh::build(chunk, &world);
             generated_triangles += mesh.triangle_count();
+            mesh_cpu_bytes += mesh.vertices.len() * std::mem::size_of::<crate::mesh::Vertex>()
+                + mesh.indices.len() * std::mem::size_of::<u32>();
+            let upload_started = Instant::now();
             renderer.upload_chunk(&device, chunk.coord(), &mesh);
+            upload_time += upload_started.elapsed();
         }
+        let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
+        let world_cpu_bytes = world.memory_bytes();
 
         let mut state = Self {
             instance,
@@ -117,12 +128,16 @@ impl State {
             "Adaptador gráfico: {} ({:?})",
             adapter_info.name, adapter_info.backend
         );
-        eprintln!(
-            "Mundo inicial: {} chunks, {} triângulos, {} triângulos enviados ao renderer.",
-            world_chunk_count,
-            generated_triangles,
-            state.renderer.triangle_count()
-        );
+        eprintln!("--- Diagnóstico de inicialização ---");
+        eprintln!("Chunks: {world_chunk_count}");
+        eprintln!("Geração do mundo: {:.3} ms", generation_time.as_secs_f64() * 1000.0);
+        eprintln!("Construção das malhas: {:.3} ms", meshing_time.as_secs_f64() * 1000.0);
+        eprintln!("Upload das malhas (CPU): {:.3} ms", upload_time.as_secs_f64() * 1000.0);
+        eprintln!("Blocos armazenados: {} bytes (estimativa)", world_cpu_bytes);
+        eprintln!("Malhas CPU: {} bytes", mesh_cpu_bytes);
+        eprintln!("Buffers GPU: {} bytes (estimativa)", state.renderer.gpu_memory_bytes());
+        eprintln!("Triângulos: {}", generated_triangles);
+        eprintln!("-----------------------------------");
 
         state.update_window_title(0.0);
         Ok(state)

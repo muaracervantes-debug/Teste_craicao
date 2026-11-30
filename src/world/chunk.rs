@@ -63,7 +63,7 @@ impl Chunk {
         }
     }
 
-    pub fn block_world_position(&self, x: usize, y: usize, z: usize) -> BlockPos {
+    /// Memória ocupada pelo armazenamento contíguo dos blocos, em bytes.\n    pub fn memory_bytes(&self) -> usize {\n        self.blocks.len() * std::mem::size_of::<BlockId>()\n    }\n\n    pub fn block_world_position(&self, x: usize, y: usize, z: usize) -> BlockPos {
         let origin = self.coord.origin();
         BlockPos::new(
             origin.x + x as i32,

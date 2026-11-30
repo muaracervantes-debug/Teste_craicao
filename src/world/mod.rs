@@ -47,4 +47,9 @@ impl World {
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
     }
+
+    /// Soma o armazenamento dos blocos; não inclui HashMap, alocadores ou metadados.
+    pub fn memory_bytes(&self) -> usize {
+        self.chunks.values().map(Chunk::memory_bytes).sum()
+    }
 }

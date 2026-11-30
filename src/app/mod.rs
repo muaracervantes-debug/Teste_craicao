@@ -73,7 +73,9 @@ impl State {
             .copied()
             .find(|format| format.is_srgb())
             .or_else(|| capabilities.formats.first().copied())
-            .ok_or_else(|| std::io::Error::other("O adaptador não disponibilizou um formato de superfície."))?;
+            .ok_or_else(|| {
+                std::io::Error::other("O adaptador não disponibilizou um formato de superfície.")
+            })?;
 
         let mut renderer = Renderer::new(&device, surface_format, size.width, size.height);
         let world = generate_flat_world(INITIAL_CHUNK_RADIUS);

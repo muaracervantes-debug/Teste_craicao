@@ -12,7 +12,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
     event::{ElementState, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle},
+    event_loop::{ActiveEventLoop, OwnedDisplayHandle},
     keyboard::{KeyCode, PhysicalKey},
     window::{Window, WindowId},
 };
@@ -76,7 +76,7 @@ impl State {
             .copied()
             .find(|format| format.is_srgb())
             .or_else(|| capabilities.formats.first().copied())
-            .ok_or("O adaptador não disponibilizou um formato de superfície.")?;
+            .ok_or_else(|| std::io::Error::other("O adaptador não disponibilizou um formato de superfície."))?;
 
         let mut renderer = Renderer::new(&device, surface_format, size.width, size.height);
         let world = generate_flat_world(INITIAL_CHUNK_RADIUS);
@@ -121,7 +121,7 @@ impl State {
             state.renderer.triangle_count()
         );
 
-        state.update_window_title(0.0, 0);
+        state.update_window_title(0.0);
         Ok(state)
     }
 
@@ -183,7 +183,7 @@ impl State {
                 .as_secs_f32()
                 .max(0.001);
             let fps = self.frames_since_title as f32 / elapsed;
-            self.update_window_title(fps, self.frames_since_title);
+            self.update_window_title(fps);
             self.frames_since_title = 0;
             self.last_title_update = now;
         }
@@ -191,7 +191,7 @@ impl State {
         self.render();
     }
 
-    fn update_window_title(&mut self, fps: f32, _frames: u32) {
+    fn update_window_title(&mut self, fps: f32) {
         let title = window_title(
             fps,
             self.last_frame_ms,

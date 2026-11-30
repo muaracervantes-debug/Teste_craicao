@@ -21,7 +21,7 @@ use crate::{
     debug::window_title,
     mesh::ChunkMesh,
     renderer::{OrbitCamera, Renderer},
-    world::generate_flat_world,
+    world::{generate_flat_world, World},
 };
 
 const INITIAL_CHUNK_RADIUS: i32 = 4;
@@ -34,6 +34,7 @@ struct State {
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: Renderer,
+    world: World,
     camera: OrbitCamera,
     input: InputState,
     size: PhysicalSize<u32>,
@@ -79,6 +80,7 @@ impl State {
 
         let mut renderer = Renderer::new(&device, surface_format, size.width, size.height);
         let world = generate_flat_world(INITIAL_CHUNK_RADIUS);
+        let world_chunk_count = world.chunk_count();
 
         // A geração dos dados e das malhas acontece uma vez na inicialização.
         // A câmera não provoca reconstruções nem novas alocações de geometria.
@@ -97,6 +99,7 @@ impl State {
             device,
             queue,
             renderer,
+            world,
             camera: OrbitCamera::default(),
             input: InputState::default(),
             size,
@@ -115,7 +118,7 @@ impl State {
         );
         eprintln!(
             "Mundo inicial: {} chunks, {} triângulos, {} triângulos enviados ao renderer.",
-            world.chunk_count(),
+            world_chunk_count,
             generated_triangles,
             state.renderer.triangle_count()
         );
@@ -195,7 +198,7 @@ impl State {
         let title = window_title(
             fps,
             self.last_frame_ms,
-            self.renderer.chunk_count(),
+            self.world.chunk_count(),
             self.renderer.triangle_count(),
         );
         self.window.set_title(&title);

@@ -176,8 +176,8 @@ impl Renderer {
         });
 
         self.triangle_count += mesh.triangle_count();
-        self.gpu_memory_bytes += mesh.vertices.len() * size_of::<Vertex>()
-            + mesh.indices.len() * size_of::<u32>();
+        self.gpu_memory_bytes +=
+            mesh.vertices.len() * size_of::<Vertex>() + mesh.indices.len() * size_of::<u32>();
         self.chunks.insert(
             coord,
             GpuChunk {

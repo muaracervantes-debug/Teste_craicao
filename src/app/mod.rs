@@ -80,8 +80,13 @@ impl State {
             })?;
 
         let mut renderer = Renderer::new(&device, surface_format, size.width, size.height);
+        let chunk_radius = std::env::var("CHUNK_RADIUS")
+            .ok()
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap_or(INITIAL_CHUNK_RADIUS)
+            .clamp(0, 32);
         let generation_started = Instant::now();
-        let world = generate_flat_world(INITIAL_CHUNK_RADIUS);
+        let world = generate_flat_world(chunk_radius);
         let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
 
@@ -129,6 +134,7 @@ impl State {
             adapter_info.name, adapter_info.backend
         );
         eprintln!("--- Diagnóstico de inicialização ---");
+        eprintln!("Raio configurado: {chunk_radius} chunks");
         eprintln!("Chunks: {world_chunk_count}");
         eprintln!("Geração do mundo: {:.3} ms", generation_time.as_secs_f64() * 1000.0);
         eprintln!("Construção das malhas: {:.3} ms", meshing_time.as_secs_f64() * 1000.0);

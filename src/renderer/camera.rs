@@ -1,4 +1,4 @@
-use glam::{camera::rh, Mat4, Vec3};
+use glam::{Mat4, Vec3, camera::rh};
 use winit::keyboard::KeyCode;
 
 use crate::app::InputState;

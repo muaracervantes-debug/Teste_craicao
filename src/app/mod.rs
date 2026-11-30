@@ -19,6 +19,7 @@ use winit::{
 
 use crate::{
     debug::window_title,
+    logging,
     mesh::ChunkMesh,
     renderer::{OrbitCamera, Renderer},
     world::{World, generate_flat_world},
@@ -46,11 +47,15 @@ struct State {
 
 impl State {
     async fn new(display: OwnedDisplayHandle, window: Arc<Window>) -> Result<Self, Box<dyn Error>> {
+        logging::info("Criando instância wgpu.");
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(
             Box::new(display),
         ));
 
+        logging::info("Criando superfície de renderização.");
         let surface = instance.create_surface(window.clone())?;
+
+        logging::info("Solicitando adaptador gráfico.");
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -59,14 +64,24 @@ impl State {
                 ..Default::default()
             })
             .await?;
+        let adapter_info = adapter.get_info();
+        logging::info(format!(
+            "Adaptador gráfico selecionado: {} ({:?}, {:?})",
+            adapter_info.name, adapter_info.backend, adapter_info.device_type
+        ));
 
+        logging::info("Solicitando dispositivo e fila da GPU.");
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("teste-craicao-device"),
                 ..Default::default()
             })
             .await?;
+        device.on_uncaptured_error(Box::new(|error| {
+            logging::error(format!("Erro wgpu não capturado: {error}"));
+        }));
 
+        logging::info("Consultando formatos de superfície.");
         let size = window.inner_size();
         let capabilities = surface.get_capabilities(&adapter);
         let surface_format = capabilities
@@ -79,19 +94,25 @@ impl State {
                 std::io::Error::other("O adaptador não disponibilizou um formato de superfície.")
             })?;
 
+        logging::info(format!("Formato de superfície: {surface_format:?}."));
+        logging::info("Criando renderer.");
         let mut renderer = Renderer::new(&device, surface_format, size.width, size.height);
         let chunk_radius = std::env::var("CHUNK_RADIUS")
             .ok()
             .and_then(|value| value.parse::<i32>().ok())
             .unwrap_or(INITIAL_CHUNK_RADIUS)
             .clamp(0, 32);
+        logging::info(format!("Gerando mundo; raio de chunks: {chunk_radius}."));
         let generation_started = Instant::now();
         let world = generate_flat_world(chunk_radius);
         let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
+        logging::info(format!(
+            "Mundo gerado: {world_chunk_count} chunks em {:.3} ms.",
+            generation_time.as_secs_f64() * 1000.0
+        ));
 
-        // A geração dos dados e das malhas acontece uma vez na inicialização.
-        // A câmera não provoca reconstruções nem novas alocações de geometria.
+        logging::info("Construindo e enviando malhas dos chunks.");
         let meshing_started = Instant::now();
         let mut generated_triangles = 0usize;
         let mut mesh_cpu_bytes = 0usize;
@@ -126,46 +147,48 @@ impl State {
             last_frame_ms: 0.0,
         };
 
+        logging::info("Configurando superfície de renderização.");
         state.configure_surface();
 
-        let adapter_info = adapter.get_info();
-        eprintln!(
-            "Adaptador gráfico: {} ({:?})",
-            adapter_info.name, adapter_info.backend
-        );
-        eprintln!("--- Diagnóstico de inicialização ---");
-        eprintln!("Raio configurado: {chunk_radius} chunks");
-        eprintln!("Chunks: {world_chunk_count}");
-        eprintln!(
+        logging::info("--- Diagnóstico de inicialização ---");
+        logging::info(format!("Raio configurado: {chunk_radius} chunks"));
+        logging::info(format!("Chunks: {world_chunk_count}"));
+        logging::info(format!(
             "Geração do mundo: {:.3} ms",
             generation_time.as_secs_f64() * 1000.0
-        );
-        eprintln!(
+        ));
+        logging::info(format!(
             "Construção das malhas: {:.3} ms",
             meshing_time.as_secs_f64() * 1000.0
-        );
-        eprintln!(
+        ));
+        logging::info(format!(
             "Upload das malhas (CPU): {:.3} ms",
             upload_time.as_secs_f64() * 1000.0
-        );
-        eprintln!("Blocos armazenados: {} bytes (estimativa)", world_cpu_bytes);
-        eprintln!("Malhas CPU: {} bytes", mesh_cpu_bytes);
-        eprintln!(
+        ));
+        logging::info(format!("Blocos armazenados: {world_cpu_bytes} bytes (estimativa)"));
+        logging::info(format!("Malhas CPU: {mesh_cpu_bytes} bytes"));
+        logging::info(format!(
             "Buffers GPU: {} bytes (estimativa)",
             state.renderer.gpu_memory_bytes()
-        );
-        eprintln!("Triângulos: {}", generated_triangles);
-        eprintln!("-----------------------------------");
+        ));
+        logging::info(format!("Triângulos: {generated_triangles}"));
+        logging::info("-----------------------------------");
 
         state.update_window_title(0.0);
+        logging::info("Inicialização concluída; janela pronta para renderizar.");
         Ok(state)
     }
 
     fn configure_surface(&self) {
         if self.size.width == 0 || self.size.height == 0 {
+            logging::info("Configuração da superfície ignorada: janela com dimensão zero.");
             return;
         }
 
+        logging::info(format!(
+            "Configurando superfície: {}x{}.",
+            self.size.width, self.size.height
+        ));
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: self.surface_format,
@@ -182,6 +205,7 @@ impl State {
     }
 
     fn resize(&mut self, new_size: PhysicalSize<u32>) {
+        logging::info(format!("Janela redimensionada: {}x{}.", new_size.width, new_size.height));
         if new_size.width == 0 || new_size.height == 0 {
             self.size = new_size;
             return;
@@ -252,9 +276,10 @@ impl State {
                 return;
             }
             wgpu::CurrentSurfaceTexture::Validation => {
-                unreachable!("Erro de validação sem error scope registrado.")
+                panic!("Erro de validação da superfície wgpu.");
             }
             wgpu::CurrentSurfaceTexture::Lost => {
+                logging::error("Superfície perdida; tentando recriá-la.");
                 self.surface = self
                     .instance
                     .create_surface(self.window.clone())
@@ -293,6 +318,7 @@ impl ApplicationHandler for App {
             return;
         }
 
+        logging::info("Evento resumed recebido; criando janela.");
         let window = Arc::new(
             event_loop
                 .create_window(
@@ -302,14 +328,16 @@ impl ApplicationHandler for App {
                 )
                 .expect("Não foi possível criar a janela."),
         );
+        logging::info("Janela criada; iniciando inicialização gráfica.");
 
         match pollster::block_on(State::new(event_loop.owned_display_handle(), window)) {
             Ok(state) => {
+                logging::info("Estado gráfico criado com sucesso.");
                 state.window.request_redraw();
                 self.state = Some(state);
             }
             Err(error) => {
-                eprintln!("Falha ao inicializar o protótipo: {error}");
+                logging::error(format!("Falha ao inicializar o protótipo: {error}"));
                 event_loop.exit();
             }
         }
@@ -330,7 +358,10 @@ impl ApplicationHandler for App {
         }
 
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                logging::info("Solicitação de fechamento recebida pela janela.");
+                event_loop.exit();
+            }
             WindowEvent::Resized(size) => state.resize(size),
             WindowEvent::RedrawRequested => {
                 state.update_and_render();
@@ -342,6 +373,7 @@ impl ApplicationHandler for App {
                     state.input.set_key(code, pressed);
 
                     if code == KeyCode::Escape && pressed {
+                        logging::info("Tecla Escape pressionada; encerrando aplicação.");
                         event_loop.exit();
                     }
                 }

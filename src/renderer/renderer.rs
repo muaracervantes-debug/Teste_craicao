@@ -202,6 +202,12 @@ impl Renderer {
         self.triangle_count
     }
 
+    /// Soma dos tamanhos dos buffers de vértices e índices enviados à GPU.
+    /// Não inclui alocação interna, alinhamento ou recursos auxiliares do driver.
+    pub fn gpu_memory_bytes(&self) -> usize {
+        self.gpu_memory_bytes
+    }
+
     pub fn draw(
         &self,
         device: &wgpu::Device,

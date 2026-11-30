@@ -59,7 +59,8 @@ pub struct Renderer {
     camera_bind_group: wgpu::BindGroup,
     depth: DepthTarget,
     chunks: HashMap<ChunkCoord, GpuChunk>,
-    triangle_count: usize,\n    gpu_memory_bytes: usize,
+    triangle_count: usize,
+    gpu_memory_bytes: usize,
 }
 
 impl Renderer {
@@ -152,7 +153,8 @@ impl Renderer {
             camera_bind_group,
             depth: DepthTarget::new(device, width, height),
             chunks: HashMap::new(),
-            triangle_count: 0,\n            gpu_memory_bytes: 0,
+            triangle_count: 0,
+            gpu_memory_bytes: 0,
         }
     }
 
@@ -173,7 +175,9 @@ impl Renderer {
             usage: wgpu::BufferUsages::INDEX,
         });
 
-        self.triangle_count += mesh.triangle_count();\n        self.gpu_memory_bytes += mesh.vertices.len() * size_of::<Vertex>()\n            + mesh.indices.len() * size_of::<u32>();
+        self.triangle_count += mesh.triangle_count();
+        self.gpu_memory_bytes += mesh.vertices.len() * size_of::<Vertex>()
+            + mesh.indices.len() * size_of::<u32>();
         self.chunks.insert(
             coord,
             GpuChunk {

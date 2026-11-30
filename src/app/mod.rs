@@ -136,12 +136,24 @@ impl State {
         eprintln!("--- Diagnóstico de inicialização ---");
         eprintln!("Raio configurado: {chunk_radius} chunks");
         eprintln!("Chunks: {world_chunk_count}");
-        eprintln!("Geração do mundo: {:.3} ms", generation_time.as_secs_f64() * 1000.0);
-        eprintln!("Construção das malhas: {:.3} ms", meshing_time.as_secs_f64() * 1000.0);
-        eprintln!("Upload das malhas (CPU): {:.3} ms", upload_time.as_secs_f64() * 1000.0);
+        eprintln!(
+            "Geração do mundo: {:.3} ms",
+            generation_time.as_secs_f64() * 1000.0
+        );
+        eprintln!(
+            "Construção das malhas: {:.3} ms",
+            meshing_time.as_secs_f64() * 1000.0
+        );
+        eprintln!(
+            "Upload das malhas (CPU): {:.3} ms",
+            upload_time.as_secs_f64() * 1000.0
+        );
         eprintln!("Blocos armazenados: {} bytes (estimativa)", world_cpu_bytes);
         eprintln!("Malhas CPU: {} bytes", mesh_cpu_bytes);
-        eprintln!("Buffers GPU: {} bytes (estimativa)", state.renderer.gpu_memory_bytes());
+        eprintln!(
+            "Buffers GPU: {} bytes (estimativa)",
+            state.renderer.gpu_memory_bytes()
+        );
         eprintln!("Triângulos: {}", generated_triangles);
         eprintln!("-----------------------------------");
 

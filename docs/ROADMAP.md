@@ -13,16 +13,19 @@
 - [x] Renderização com buffers reutilizáveis por chunk.
 - [x] Câmera de inspeção e métricas básicas.
 
-## Próxima entrega — Validação e diagnóstico
+## Entrega seguinte — Diagnóstico e validação
 
-- [ ] Executar e validar no Windows com GPU integrada e dedicada.
-- [ ] Comparar tempo de geração, malhas e renderização em diferentes áreas.
+- [x] Medir separadamente geração do mundo, construção de malhas e upload para GPU.
+- [x] Estimar memória dos blocos, das malhas em CPU e dos buffers de geometria na GPU.
+- [x] Permitir alterar o raio do mundo pela variável de ambiente `CHUNK_RADIUS`.
+- [x] Gerar executável Windows x64 e publicá-lo como artefato do GitHub Actions.
+- [ ] Validar visualmente no Windows com GPU integrada e dedicada.
 - [ ] Adicionar visualização explícita das bordas dos chunks.
-- [ ] Medir memória de CPU e GPU.
-- [ ] Avaliar Greedy Meshing com os dados de benchmark.
+- [ ] Comparar resultados de benchmark em diferentes áreas e registrar os dados.
 
 ## Evolução posterior
 
+- [ ] Avaliar Greedy Meshing com os dados de benchmark.
 - [ ] Gerenciamento de chunks em regiões maiores.
 - [ ] Carregamento e descarregamento dinâmico.
 - [ ] Geração em workers com fila de resultados.

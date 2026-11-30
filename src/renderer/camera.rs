@@ -1,4 +1,4 @@
-use glam::{Mat4, Vec3};
+use glam::{camera::rh, Mat4, Vec3};
 use winit::keyboard::KeyCode;
 
 use crate::app::InputState;
@@ -73,8 +73,10 @@ impl OrbitCamera {
         );
         let eye = self.target + camera_offset;
 
-        let view = Mat4::look_at_rh(eye, self.target, Vec3::Y);
-        let projection = Mat4::perspective_rh(50.0_f32.to_radians(), aspect, 0.1, 2_000.0);
+        let view = rh::view::look_at_mat4(eye, self.target, Vec3::Y);
+        // DirectX depth convention (0..1), compatible with WebGPU's NDC depth range.
+        let projection =
+            rh::proj::directx::perspective(50.0_f32.to_radians(), aspect, 0.1, 2_000.0);
 
         projection * view
     }

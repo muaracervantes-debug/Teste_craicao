@@ -177,6 +177,7 @@ struct State {
     streamer: ChunkWorkerPool,
     stream_center: ChunkCoord,
     pending_chunks: HashSet<ChunkCoord>,
+    desired_chunks: HashSet<ChunkCoord>,
     stream_generation: u64,
     menu: Option<WorldSettingsMenu>,
     cursor_position: PhysicalPosition<f64>,
@@ -366,6 +367,7 @@ impl State {
             streamer,
             stream_center,
             pending_chunks: HashSet::new(),
+            desired_chunks: Self::build_desired_chunks(config, stream_center),
             stream_generation: 0,
             menu: None,
             cursor_position: PhysicalPosition::new(0.0, 0.0),
@@ -609,6 +611,7 @@ impl State {
 
         // Descarta solicitações antigas; resultados atrasados são filtrados pelo número de geração.
         self.stream_generation = self.stream_generation.wrapping_add(1);
+        self.streamer.cancel_pending();
         self.pending_chunks.clear();
 
         // Libera primeiro os buffers e os dados antigos para reduzir o pico de memória.
@@ -618,6 +621,7 @@ impl State {
 
         let generation_started = Instant::now();
         self.stream_center = self.camera.target_chunk(config.chunk_size);
+        self.desired_chunks = Self::build_desired_chunks(config, self.stream_center);
         self.world = generate_world_around(
             config,
             self.stream_center,
@@ -673,29 +677,38 @@ impl State {
         self.window.request_redraw();
     }
 
+    fn build_desired_chunks(
+        config: WorldConfig,
+        center: ChunkCoord,
+    ) -> HashSet<ChunkCoord> {
+        let mut desired = HashSet::with_capacity(config.total_chunk_count() as usize);
+        for y in 0..config.vertical_chunk_count() as i32 {
+            for z in center.z - config.chunk_radius..=center.z + config.chunk_radius {
+                for x in center.x - config.chunk_radius..=center.x + config.chunk_radius {
+                    desired.insert(ChunkCoord::new(x, y, z));
+                }
+            }
+        }
+        desired
+    }
+
     fn update_chunk_streaming(&mut self) {
         let center = self.camera.target_chunk(self.config.chunk_size);
         if center != self.stream_center {
             self.stream_center = center;
+            self.stream_generation = self.stream_generation.wrapping_add(1);
+            self.streamer.cancel_pending();
+            self.pending_chunks.clear();
+            self.desired_chunks = Self::build_desired_chunks(self.config, center);
             self.renderer
                 .set_chunk_borders(&self.device, self.config, center);
-        }
-
-        let vertical_layers = self.config.vertical_chunk_count() as i32;
-        let mut desired = HashSet::with_capacity(self.config.total_chunk_count() as usize);
-        for y in 0..vertical_layers {
-            for z in center.z - self.config.chunk_radius..=center.z + self.config.chunk_radius {
-                for x in center.x - self.config.chunk_radius..=center.x + self.config.chunk_radius {
-                    desired.insert(ChunkCoord::new(x, y, z));
-                }
-            }
         }
 
         let to_unload: Vec<ChunkCoord> = self
             .world
             .chunks()
             .map(|chunk| chunk.coord())
-            .filter(|coord| !desired.contains(coord))
+            .filter(|coord| !self.desired_chunks.contains(coord))
             .collect();
         let mut dirty = HashSet::new();
 
@@ -705,7 +718,15 @@ impl State {
             Self::add_chunk_and_neighbors(coord, &mut dirty);
         }
 
-        for coord in desired.iter().copied() {
+        // Solicita primeiro os chunks mais próximos do centro da câmera.
+        let mut to_request: Vec<ChunkCoord> = self.desired_chunks.iter().copied().collect();
+        to_request.sort_unstable_by_key(|coord| {
+            let dx = i64::from(coord.x) - i64::from(center.x);
+            let dz = i64::from(coord.z) - i64::from(center.z);
+            (dx * dx + dz * dz, coord.y, coord.z, coord.x)
+        });
+
+        for coord in to_request {
             if self.world.get_chunk(coord).is_none() && !self.pending_chunks.contains(&coord) {
                 if self.streamer.request(
                     self.config,
@@ -719,14 +740,18 @@ impl State {
             }
         }
 
-        while let Some(result) = self.streamer.try_recv() {
+        // Limita o trabalho de aceitação e remalhagem por quadro para evitar picos.
+        for _ in 0..8 {
+            let Some(result) = self.streamer.try_recv() else {
+                break;
+            };
             if result.generation != self.stream_generation {
                 continue;
             }
 
             let coord = result.chunk.coord();
             self.pending_chunks.remove(&coord);
-            if !desired.contains(&coord) {
+            if !self.desired_chunks.contains(&coord) {
                 continue;
             }
 

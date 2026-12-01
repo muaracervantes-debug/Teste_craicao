@@ -27,9 +27,9 @@
 
 - [x] Implementar Greedy Meshing experimental e testes de equivalência estrutural.
 - [ ] Gerenciamento de chunks em regiões maiores.
-- [ ] Carregamento e descarregamento dinâmico.
-- [ ] Geração em workers com fila de resultados.
+- [x] Carregamento e descarregamento dinâmico ao redor da câmera, com raio configurável.
+- [x] Geração de dados CPU em pool fixo de workers com fila de solicitações/resultados e descarte de resultados obsoletos.
 - [ ] Persistência das alterações.
 - [x] Terreno com diferentes alturas por heightmap determinístico, mantendo o modo plano como padrão.
-- [ ] Recalcular somente chunks afetados por mudanças.
+- [x] Recalcular somente o chunk carregado/descarregado e seus seis vizinhos imediatos para atualizar faces de fronteira.
 - [ ] LOD e outras otimizações somente quando os benchmarks justificarem.

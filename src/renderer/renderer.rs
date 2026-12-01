@@ -244,7 +244,9 @@ impl Renderer {
     /// Remove os buffers de um chunk e atualiza as estimativas de GPU.
     pub fn remove_chunk(&mut self, coord: ChunkCoord) {
         if let Some(chunk) = self.chunks.remove(&coord) {
-            self.triangle_count = self.triangle_count.saturating_sub(chunk.index_count as usize / 3);
+            self.triangle_count = self
+                .triangle_count
+                .saturating_sub(chunk.index_count as usize / 3);
             self.gpu_memory_bytes = self
                 .gpu_memory_bytes
                 .saturating_sub(chunk.vertex_bytes + chunk.index_bytes);

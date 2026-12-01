@@ -111,6 +111,6 @@ Cada chunk armazena seus blocos em memória contígua. A geometria é construíd
 
 ## Limitações atuais
 
-A região ainda é gerada integralmente e permanece estática durante a execução. Ainda não há streaming, descarregamento dinâmico, persistência em disco, edição de blocos, reconstrução seletiva ou LOD. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
+A câmera mantém uma região quadrada de chunks carregada ao seu redor. Chunks novos são gerados por um pool fixo de workers, enquanto chunks fora do raio são descarregados. A chegada ou saída de um chunk atualiza somente ele e seus vizinhos imediatos para corrigir faces de fronteira. Ainda não há persistência em disco, edição de blocos ou LOD. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
 
 O GitHub Actions valida formatação, testes, compilação e build Release para Windows x64.

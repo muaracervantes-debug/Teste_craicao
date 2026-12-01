@@ -72,14 +72,22 @@ O benchmark original roda sem abrir janela ou inicializar a GPU. Ele compara ger
 cargo run --release -- --benchmark
 ```
 
-Por padrão, são feitas três repetições e o resultado usa a mediana. Para aumentar a quantidade de repetições:
+Por padrão, são feitas três repetições e o resultado usa a mediana. Para definir a quantidade explicitamente, use `--repeats N` (essa opção tem prioridade sobre a variável de ambiente):
 
 ```powershell
-$env:BENCHMARK_REPEATS = "5"
+cargo run --release -- --benchmark --repeats 20
+```
+
+Também é possível configurar pela variável `BENCHMARK_REPEATS`:
+
+```powershell
+$env:BENCHMARK_REPEATS = "20"
 cargo run --release -- --benchmark
 ```
 
-Os resultados são exibidos no terminal e salvos automaticamente em `benchmark_results.csv`, no diretório em que o comando foi executado (normalmente a pasta raiz do projeto). O arquivo é recriado a cada execução.
+O programa informa no terminal quantas repetições selecionou. Valores entre 1 e 1000 são aceitos; valores inválidos ou fora desse intervalo geram uma mensagem de erro em vez de serem silenciosamente substituídos por 3 ou limitados.
+
+A quantidade de repetições também é registrada na coluna `repeats` do CSV. Os resultados são exibidos no terminal e salvos automaticamente em `benchmark_results.csv`, no diretório em que o comando foi executado (normalmente a pasta raiz do projeto). O arquivo é recriado a cada execução.
 
 ### Benchmark de atualização de chunks
 
@@ -101,7 +109,7 @@ cargo run --release -- --benchmark-boundary-update
 
 O bloco é removido junto à face positiva de X. O teste reconstrói a malha do chunk alterado e a dos seis vizinhos ortogonais carregados, reproduzindo a política de invalidação usada atualmente pelo streaming. A configuração do teste mantém os seis vizinhos disponíveis. O resultado é salvo em `benchmark_boundary_update.csv`.
 
-Ambos os testes executam face culling e Greedy Meshing e registram quantidade de chunks reconstruídos, tempo mediano, vértices, triângulos e memória estimada da geometria.
+Ambos os testes executam face culling e Greedy Meshing e registram a quantidade de repetições, de chunks reconstruídos, tempo mediano, vértices, triângulos e memória estimada da geometria.
 
 ### Benchmark de construção paralela
 
@@ -111,7 +119,7 @@ Para comparar a construção das malhas com diferentes quantidades de threads:
 cargo run --release -- --benchmark-parallel
 ```
 
-O teste usa uma região de 17 × 17 chunks (289 chunks), compara face culling e Greedy Meshing e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
+O teste usa uma região de 17 × 17 chunks (289 chunks), compara face culling e Greedy Meshing e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV registra a quantidade de repetições. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
 
 ### Benchmark de atualização com GPU
 
@@ -138,7 +146,7 @@ Esse teste requer um adaptador gráfico disponível e não mede rasterização, 
 ### Executar todos os benchmarks
 
 ```powershell
-cargo run --release -- --benchmark-all
+cargo run --release -- --benchmark-all --repeats 20
 ```
 
 Esse comando executa o benchmark original, os dois testes de atualização e o teste de construção paralela. Cada conjunto gera seu próprio CSV. Os arquivos correspondentes são recriados a cada execução.

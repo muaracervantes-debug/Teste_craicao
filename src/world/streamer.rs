@@ -4,9 +4,10 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use super::{Chunk, ChunkCoord, TerrainMode, WorldConfig, generate_chunk};
+use super::{Chunk, ChunkCoord, ChunkStore, TerrainMode, WorldConfig, generate_chunk};
 
-const MAX_QUEUED_JOBS: usize = 2048;
+const MAX_QUEUED_GENERATION_JOBS: usize = 2048;
+const MAX_QUEUED_SAVE_JOBS: usize = 256;
 
 struct ChunkJob {
     config: WorldConfig,
@@ -14,10 +15,19 @@ struct ChunkJob {
     terrain_mode: TerrainMode,
     terrain_seed: u32,
     generation: u64,
+    store: ChunkStore,
+}
+
+enum WorkerTask {
+    Generate(ChunkJob),
+    Save {
+        store: ChunkStore,
+        chunk: Chunk,
+    },
 }
 
 struct QueueState {
-    jobs: VecDeque<ChunkJob>,
+    jobs: VecDeque<WorkerTask>,
     stopping: bool,
 }
 
@@ -55,7 +65,7 @@ impl ChunkWorkerPool {
             let result_sender = result_sender.clone();
             workers.push(thread::spawn(move || {
                 loop {
-                    let job = {
+                    let task = {
                         let mut state = match shared_queue.state.lock() {
                             Ok(state) => state,
                             Err(_) => return,
@@ -68,27 +78,59 @@ impl ChunkWorkerPool {
                             };
                         }
 
-                        if state.stopping {
+                        if state.stopping && state.jobs.is_empty() {
                             return;
                         }
 
                         state.jobs.pop_front()
                     };
 
-                    let Some(job) = job else {
+                    let Some(task) = task else {
                         continue;
                     };
 
-                    let chunk =
-                        generate_chunk(job.config, job.coord, job.terrain_mode, job.terrain_seed);
-                    if result_sender
-                        .send(GeneratedChunk {
-                            chunk,
-                            generation: job.generation,
-                        })
-                        .is_err()
-                    {
-                        return;
+                    match task {
+                        WorkerTask::Generate(job) => {
+                            let chunk = match job.store.load_chunk(job.config, job.coord) {
+                                Ok(Some(chunk)) => chunk,
+                                Ok(None) => generate_chunk(
+                                    job.config,
+                                    job.coord,
+                                    job.terrain_mode,
+                                    job.terrain_seed,
+                                ),
+                                Err(error) => {
+                                    eprintln!(
+                                        "Cache de chunk rejeitado em {:?}: {error}. Regenerando.",
+                                        job.coord
+                                    );
+                                    generate_chunk(
+                                        job.config,
+                                        job.coord,
+                                        job.terrain_mode,
+                                        job.terrain_seed,
+                                    )
+                                }
+                            };
+
+                            if result_sender
+                                .send(GeneratedChunk {
+                                    chunk,
+                                    generation: job.generation,
+                                })
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
+                        WorkerTask::Save { store, chunk } => {
+                            if let Err(error) = store.save_chunk(&chunk) {
+                                eprintln!(
+                                    "Falha ao persistir chunk {:?}: {error}",
+                                    chunk.coord()
+                                );
+                            }
+                        }
                     }
                 }
             }));
@@ -120,35 +162,67 @@ impl ChunkWorkerPool {
         terrain_mode: TerrainMode,
         terrain_seed: u32,
         generation: u64,
+        store: ChunkStore,
     ) -> bool {
         let Ok(mut state) = self.shared.state.lock() else {
             return false;
         };
 
-        if state.stopping || state.jobs.len() >= MAX_QUEUED_JOBS {
+        let queued_generation_jobs = state
+            .jobs
+            .iter()
+            .filter(|task| matches!(task, WorkerTask::Generate(_)))
+            .count();
+
+        if state.stopping || queued_generation_jobs >= MAX_QUEUED_GENERATION_JOBS {
             return false;
         }
 
-        state.jobs.push_back(ChunkJob {
+        state.jobs.push_back(WorkerTask::Generate(ChunkJob {
             config,
             coord,
             terrain_mode,
             terrain_seed,
             generation,
-        });
+            store,
+        }));
         self.shared.ready.notify_one();
         true
     }
 
-    /// Descarta solicitações ainda não iniciadas, por exemplo ao mudar a região ativa.
-    /// Tarefas já em execução terminam normalmente e são filtradas pelo epoch do resultado.
+    /// Transfere a propriedade do chunk para a fila de persistência.
+    /// Se a fila de escrita estiver cheia, devolve o chunk para salvamento síncrono.
+    pub fn request_save(&self, store: ChunkStore, chunk: Chunk) -> Result<(), Chunk> {
+        let Ok(mut state) = self.shared.state.lock() else {
+            return Err(chunk);
+        };
+
+        let queued_save_jobs = state
+            .jobs
+            .iter()
+            .filter(|task| matches!(task, WorkerTask::Save { .. }))
+            .count();
+
+        if state.stopping || queued_save_jobs >= MAX_QUEUED_SAVE_JOBS {
+            return Err(chunk);
+        }
+
+        state.jobs.push_back(WorkerTask::Save { store, chunk });
+        self.shared.ready.notify_one();
+        Ok(())
+    }
+
+    /// Descarta geração ainda não iniciada; tarefas de escrita permanecem na fila.
     pub fn cancel_pending(&self) -> usize {
         let Ok(mut state) = self.shared.state.lock() else {
             return 0;
         };
-        let discarded = state.jobs.len();
-        state.jobs.clear();
-        discarded
+
+        let before = state.jobs.len();
+        state
+            .jobs
+            .retain(|task| matches!(task, WorkerTask::Save { .. }));
+        before - state.jobs.len()
     }
 
     pub fn try_recv(&self) -> Option<GeneratedChunk> {
@@ -163,6 +237,7 @@ impl Drop for ChunkWorkerPool {
             self.shared.ready.notify_all();
         }
 
+        // Os workers drenam as tarefas de salvamento que restarem antes de terminar.
         for worker in self.workers.drain(..) {
             let _ = worker.join();
         }
@@ -173,6 +248,14 @@ impl Drop for ChunkWorkerPool {
 mod tests {
     use super::*;
 
+    fn test_store(config: WorldConfig) -> ChunkStore {
+        let root = std::env::temp_dir().join(format!(
+            "teste_craicao_worker_store_{}",
+            std::process::id()
+        ));
+        ChunkStore::new(root, config, TerrainMode::Flat, 0)
+    }
+
     #[test]
     fn workers_generate_requested_chunks_without_changing_coordinates() {
         let config = WorldConfig {
@@ -182,7 +265,14 @@ mod tests {
         };
         let coord = ChunkCoord::new(-3, 0, 5);
         let pool = ChunkWorkerPool::new(1);
-        assert!(pool.request(config, coord, TerrainMode::Flat, 0, 17));
+        assert!(pool.request(
+            config,
+            coord,
+            TerrainMode::Flat,
+            0,
+            17,
+            test_store(config),
+        ));
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
@@ -198,5 +288,29 @@ mod tests {
             );
             thread::sleep(std::time::Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn cancelling_generation_does_not_cancel_save_jobs() {
+        let config = WorldConfig {
+            chunk_size: 4,
+            layer_height: 1,
+            chunk_radius: 0,
+        };
+        let pool = ChunkWorkerPool::new(1);
+        let store = test_store(config);
+        let mut chunk = Chunk::new_with_size(ChunkCoord::new(0, 0, 0), config.chunk_size);
+        chunk.set_local(1, 0, 1, super::super::BlockId::Ground);
+
+        assert!(pool.request(
+            config,
+            ChunkCoord::new(0, 0, 0),
+            TerrainMode::Flat,
+            0,
+            1,
+            store.clone(),
+        ));
+        assert!(pool.request_save(store, chunk).is_ok());
+        pool.cancel_pending();
     }
 }

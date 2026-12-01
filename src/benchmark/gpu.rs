@@ -1,7 +1,6 @@
 use std::{
     fs::File,
     io::{BufWriter, Write},
-    mem::size_of,
     time::{Duration, Instant},
 };
 
@@ -303,11 +302,8 @@ fn run_one_iteration(
     let total_elapsed = total_started.elapsed();
     let geometry_bytes = uploaded.geometry_bytes;
 
-    // Espera a fila já ter concluído antes de liberar os buffers e restaurar o mundo.
+    // upload_meshes só retorna depois que a submissão terminou; os buffers já podem ser liberados.
     drop(uploaded);
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|error| format!("Falha ao aguardar a GPU: {error}"))?;
 
     if !world.set_block(changed_position, BlockId::Ground) {
         return Err(format!("Não foi possível restaurar o bloco em {changed_position:?}."));
@@ -332,7 +328,7 @@ fn upload_meshes(
     let mut buffers = Vec::with_capacity(meshes.len() * 2);
     let mut geometry_bytes = 0usize;
 
-    for (index, mesh) in meshes.iter().enumerate() {
+    for mesh in meshes {
         if mesh.is_empty() {
             continue;
         }
@@ -356,9 +352,6 @@ fn upload_meshes(
         }));
         geometry_bytes += vertex_bytes.len() + index_bytes.len();
 
-        // Mantém o índice explícito no laço de upload para facilitar diagnóstico
-        // e permitir correlacionar uma falha ao chunk correspondente.
-        let _ = index;
     }
 
     let buffer_create_elapsed = create_started.elapsed();
@@ -399,7 +392,7 @@ fn upload_meshes(
 }
 
 fn validate_buffer_size(device: &wgpu::Device, size: usize) -> Result<(), String> {
-    if size == 0 || !size.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT as usize) {
+    if size == 0 || size % wgpu::COPY_BUFFER_ALIGNMENT as usize != 0 {
         return Err(format!("Tamanho de buffer GPU inválido: {size} bytes."));
     }
 
@@ -434,6 +427,8 @@ fn csv_escape(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::mem::size_of;
+
     use super::*;
 
     #[test]

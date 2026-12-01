@@ -43,7 +43,7 @@ struct TimingSamples {
 }
 
 pub(super) fn run(repeats: usize) {
-    if let Err(error) = run_inner(repeats.clamp(1, 20)) {
+    if let Err(error) = run_inner(repeats) {
         eprintln!("[benchmark-gpu] falha: {error}");
     }
 }
@@ -409,7 +409,13 @@ fn block_position(coord: ChunkCoord, local: [i32; 3]) -> BlockPos {
 fn median_ms(samples: &[Duration]) -> f64 {
     let mut sorted = samples.to_vec();
     sorted.sort_unstable();
-    sorted[sorted.len() / 2].as_secs_f64() * 1000.0
+    let middle = sorted.len() / 2;
+    let median = if sorted.len() % 2 == 0 {
+        (sorted[middle - 1] + sorted[middle]) / 2
+    } else {
+        sorted[middle]
+    };
+    median.as_secs_f64() * 1000.0
 }
 
 fn csv_escape(value: &str) -> String {

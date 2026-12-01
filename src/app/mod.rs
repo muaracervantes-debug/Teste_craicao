@@ -5,6 +5,7 @@ pub use input::InputState;
 use std::{
     collections::HashSet,
     error::Error,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -25,8 +26,8 @@ use crate::{
     mesh::{ChunkMesh, MeshingMode},
     renderer::{MenuTarget, MenuVisual, OrbitCamera, Renderer, menu_hit_test},
     world::{
-        ChunkCoord, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig,
-        generate_world_around,
+        ChunkCoord, ChunkStore, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World,
+        WorldConfig, generate_chunk,
     },
 };
 
@@ -174,6 +175,8 @@ struct State {
     terrain_mode: TerrainMode,
     terrain_seed: u32,
     mesh_mode: MeshingMode,
+    save_root: PathBuf,
+    chunk_store: ChunkStore,
     streamer: ChunkWorkerPool,
     stream_center: ChunkCoord,
     pending_chunks: HashSet<ChunkCoord>,
@@ -275,16 +278,26 @@ impl State {
             terrain_mode.as_str(),
             terrain_seed
         ));
+        let save_root = world_save_root();
+        let chunk_store = ChunkStore::new(&save_root, config, terrain_mode, terrain_seed);
         logging::info(format!(
-            "Gerando mundo: raio {}, chunk {} e altura {}.",
+            "Diretório de persistência de chunks: {}.",
+            chunk_store.directory().display()
+        ));
+        logging::info(format!(
+            "Gerando/restaurando mundo: raio {}, chunk {} e altura {}.",
             config.chunk_radius, config.chunk_size, config.layer_height
         ));
         let camera = OrbitCamera::default();
         let stream_center = camera.target_chunk(config.chunk_size);
         let generation_started = Instant::now();
-        let world = generate_world_around(config, stream_center, terrain_mode, terrain_seed);
+        let (world, restored_chunks, invalid_saved_chunks) =
+            load_or_generate_region(config, stream_center, terrain_mode, terrain_seed, &chunk_store);
         let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
+        logging::info(format!(
+            "Chunks restaurados do disco: {restored_chunks}; arquivos inválidos ignorados: {invalid_saved_chunks}."
+        ));
         logging::info(format!(
             "Mundo gerado: {world_chunk_count} chunks em {:.3} ms.",
             generation_time.as_secs_f64() * 1000.0
@@ -364,6 +377,8 @@ impl State {
             terrain_mode,
             terrain_seed,
             mesh_mode,
+            save_root,
+            chunk_store,
             streamer,
             stream_center,
             pending_chunks: HashSet::new(),
@@ -609,6 +624,9 @@ impl State {
             self.mesh_mode.as_str()
         ));
 
+        // Persiste os chunks atuais antes de descartar ou trocar a configuração do mundo.
+        self.save_loaded_chunks();
+
         // Descarta solicitações antigas; resultados atrasados são filtrados pelo número de geração.
         self.stream_generation = self.stream_generation.wrapping_add(1);
         self.streamer.cancel_pending();
@@ -619,16 +637,27 @@ impl State {
         let old_world = std::mem::replace(&mut self.world, World::empty(config));
         drop(old_world);
 
-        let generation_started = Instant::now();
         self.stream_center = self.camera.target_chunk(config.chunk_size);
         self.desired_chunks = Self::build_desired_chunks(config, self.stream_center);
-        self.world = generate_world_around(
+        self.chunk_store = ChunkStore::new(
+            &self.save_root,
+            config,
+            self.terrain_mode,
+            self.terrain_seed,
+        );
+        let generation_started = Instant::now();
+        let (new_world, restored_chunks, invalid_saved_chunks) = load_or_generate_region(
             config,
             self.stream_center,
             self.terrain_mode,
             self.terrain_seed,
+            &self.chunk_store,
         );
+        self.world = new_world;
         let generation_time = generation_started.elapsed();
+        logging::info(format!(
+            "Após reconfiguração: {restored_chunks} chunks restaurados; {invalid_saved_chunks} arquivos inválidos ignorados."
+        ));
 
         let meshing_started = Instant::now();
         let mut triangles = 0usize;
@@ -677,6 +706,26 @@ impl State {
         self.window.request_redraw();
     }
 
+    fn save_loaded_chunks(&self) {
+        let mut saved = 0usize;
+        let mut failures = 0usize;
+        for chunk in self.world.chunks() {
+            match self.chunk_store.save_chunk(chunk) {
+                Ok(()) => saved += 1,
+                Err(error) => {
+                    failures += 1;
+                    logging::error(format!(
+                        "Falha ao salvar chunk {:?}: {error}",
+                        chunk.coord()
+                    ));
+                }
+            }
+        }
+        logging::info(format!(
+            "Persistência concluída: {saved} chunks salvos; {failures} falhas."
+        ));
+    }
+
     fn build_desired_chunks(config: WorldConfig, center: ChunkCoord) -> HashSet<ChunkCoord> {
         let mut desired = HashSet::with_capacity(config.total_chunk_count() as usize);
         for y in 0..config.vertical_chunk_count() as i32 {
@@ -710,7 +759,22 @@ impl State {
         let mut dirty = HashSet::new();
 
         for coord in to_unload {
-            self.world.remove_chunk(coord);
+            if let Some(chunk) = self.world.remove_chunk(coord) {
+                match self
+                    .streamer
+                    .request_save(self.chunk_store.clone(), chunk)
+                {
+                    Ok(()) => {}
+                    Err(chunk) => {
+                        if let Err(error) = self.chunk_store.save_chunk(&chunk) {
+                            logging::error(format!(
+                                "Falha ao salvar chunk {:?}: {error}",
+                                chunk.coord()
+                            ));
+                        }
+                    }
+                }
+            }
             self.renderer.remove_chunk(coord);
             Self::add_chunk_and_neighbors(coord, &mut dirty);
         }
@@ -731,6 +795,7 @@ impl State {
                     self.terrain_mode,
                     self.terrain_seed,
                     self.stream_generation,
+                    self.chunk_store.clone(),
                 ) {
                     self.pending_chunks.insert(coord);
                 }
@@ -918,6 +983,7 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => {
                 logging::info("Solicitação de fechamento recebida pela janela.");
+                state.save_loaded_chunks();
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => state.resize(size),
@@ -972,4 +1038,54 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
+}
+
+
+fn world_save_root() -> PathBuf {
+    if let Some(path) = std::env::var_os("WORLD_SAVE_DIR") {
+        return PathBuf::from(path);
+    }
+
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|parent| parent.join("world_chunks")))
+        .unwrap_or_else(|| PathBuf::from("world_chunks"))
+}
+
+fn load_or_generate_region(
+    config: WorldConfig,
+    center: ChunkCoord,
+    terrain_mode: TerrainMode,
+    terrain_seed: u32,
+    store: &ChunkStore,
+) -> (World, usize, usize) {
+    let mut world = World::with_config(config.total_chunk_count() as usize, config);
+    let mut restored = 0usize;
+    let mut invalid = 0usize;
+
+    for y in 0..config.vertical_chunk_count() as i32 {
+        for z in center.z - config.chunk_radius..=center.z + config.chunk_radius {
+            for x in center.x - config.chunk_radius..=center.x + config.chunk_radius {
+                let coord = ChunkCoord::new(x, y, z);
+                let chunk = match store.load_chunk(config, coord) {
+                    Ok(Some(chunk)) => {
+                        restored += 1;
+                        chunk
+                    }
+                    Ok(None) => generate_chunk(config, coord, terrain_mode, terrain_seed),
+                    Err(error) => {
+                        invalid += 1;
+                        logging::error(format!(
+                            "Cache de chunk {:?} inválido: {error}. Regenerando.",
+                            coord
+                        ));
+                        generate_chunk(config, coord, terrain_mode, terrain_seed)
+                    }
+                };
+                world.insert_chunk(chunk);
+            }
+        }
+    }
+
+    (world, restored, invalid)
 }

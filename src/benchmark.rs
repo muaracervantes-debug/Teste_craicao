@@ -1,3 +1,4 @@
+mod gpu;
 mod parallel;
 mod updates;
 
@@ -245,6 +246,10 @@ pub fn run_boundary_update(repeats: usize) {
 
 pub fn run_parallel(repeats: usize) {
     parallel::run(repeats.clamp(1, 20));
+}
+
+pub fn run_gpu(repeats: usize) {
+    gpu::run(repeats.clamp(1, 20));
 }
 
 pub fn run_all(repeats: usize) {

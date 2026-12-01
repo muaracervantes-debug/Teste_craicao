@@ -348,7 +348,7 @@ impl State {
             mesh_cpu_bytes += mesh.vertices.len() * std::mem::size_of::<crate::mesh::Vertex>()
                 + mesh.indices.len() * std::mem::size_of::<u32>();
             let upload_started = Instant::now();
-            renderer.upload_chunk(&device, chunk.coord(), &mesh);
+            renderer.upload_chunk(&device, &queue, chunk.coord(), &mesh);
             upload_time += upload_started.elapsed();
         }
         let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
@@ -708,7 +708,7 @@ impl State {
 
             let upload_started = Instant::now();
             self.renderer
-                .upload_chunk(&self.device, chunk.coord(), &mesh);
+                .upload_chunk(&self.device, &self.queue, chunk.coord(), &mesh);
             upload_time += upload_started.elapsed();
         }
 
@@ -886,7 +886,7 @@ impl State {
             self.renderer.remove_chunk(coord);
             if let Some(chunk) = self.world.get_chunk(coord) {
                 let mesh = ChunkMesh::build_with_mode(chunk, &self.world, self.mesh_mode);
-                self.renderer.upload_chunk(&self.device, coord, &mesh);
+                self.renderer.upload_chunk(&self.device, &self.queue, coord, &mesh);
             }
         }
     }

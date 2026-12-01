@@ -79,7 +79,7 @@ $env:BENCHMARK_REPEATS = "5"
 cargo run --release -- --benchmark
 ```
 
-A saída é CSV. O benchmark mede somente as etapas de CPU; não mede upload de buffers, tempo de GPU ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
+Os resultados são exibidos no terminal e salvos automaticamente em `benchmark_results.csv`, no diretório em que o comando foi executado (normalmente a pasta raiz do projeto). O arquivo é recriado a cada execução. O benchmark mede somente as etapas de CPU; não mede upload de buffers, tempo de GPU ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
 
 ## Persistência do mundo
 

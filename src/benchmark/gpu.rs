@@ -422,7 +422,7 @@ fn median_ms(samples: &[Duration]) -> f64 {
 }
 
 fn csv_escape(value: &str) -> String {
-    format!(""{}"", value.replace('"', """"))
+    value.replace(',', "_").replace('"', "_")
 }
 
 #[cfg(test)]

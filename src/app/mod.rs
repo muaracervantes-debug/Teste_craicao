@@ -254,21 +254,47 @@ impl State {
         logging::info(format!("Formato de superfície: {surface_format:?}."));
         logging::info("Criando renderer.");
         let mut renderer = Renderer::new(&device, surface_format, size.width, size.height);
-        let chunk_radius = std::env::var("CHUNK_RADIUS")
-            .ok()
-            .and_then(|value| value.parse::<i32>().ok())
-            .unwrap_or(4)
-            .clamp(0, MAX_CHUNK_RADIUS);
-        let config = WorldConfig {
-            chunk_radius,
-            ..WorldConfig::default()
+        let save_root = world_save_root();
+        let saved_settings = match load_world_settings(&save_root) {
+            Ok(settings) => settings,
+            Err(error) => {
+                logging::error(format!(
+                    "Configuração salva inválida; usando valores iniciais: {error}"
+                ));
+                None
+            }
         };
+
+        let (config, terrain_mode, terrain_seed, saved_center) =
+            if let Some(settings) = saved_settings {
+                logging::info("Configuração do mundo restaurada do disco.");
+                (
+                    settings.config,
+                    settings.terrain_mode,
+                    settings.terrain_seed,
+                    Some(settings.center),
+                )
+            } else {
+                let chunk_radius = std::env::var("CHUNK_RADIUS")
+                    .ok()
+                    .and_then(|value| value.parse::<i32>().ok())
+                    .unwrap_or(4)
+                    .clamp(0, MAX_CHUNK_RADIUS);
+                (
+                    WorldConfig {
+                        chunk_radius,
+                        ..WorldConfig::default()
+                    },
+                    TerrainMode::from_env(),
+                    std::env::var("TERRAIN_SEED")
+                        .ok()
+                        .and_then(|value| value.parse::<u32>().ok())
+                        .unwrap_or(2026),
+                    None,
+                )
+            };
+        let chunk_radius = config.chunk_radius;
         let mesh_mode = MeshingMode::from_env();
-        let terrain_mode = TerrainMode::from_env();
-        let terrain_seed = std::env::var("TERRAIN_SEED")
-            .ok()
-            .and_then(|value| value.parse::<u32>().ok())
-            .unwrap_or(2026);
         logging::info(format!(
             "Algoritmo de malha selecionado: {}.",
             mesh_mode.as_str()
@@ -278,7 +304,6 @@ impl State {
             terrain_mode.as_str(),
             terrain_seed
         ));
-        let save_root = world_save_root();
         let chunk_store = ChunkStore::new(&save_root, config, terrain_mode, terrain_seed);
         logging::info(format!(
             "Diretório de persistência de chunks: {}.",
@@ -288,7 +313,10 @@ impl State {
             "Gerando/restaurando mundo: raio {}, chunk {} e altura {}.",
             config.chunk_radius, config.chunk_size, config.layer_height
         ));
-        let camera = OrbitCamera::default();
+        let mut camera = OrbitCamera::default();
+        if let Some(center) = saved_center {
+            camera.center_on_chunk(center, config.chunk_size);
+        }
         let stream_center = camera.target_chunk(config.chunk_size);
         let generation_started = Instant::now();
         let (world, restored_chunks, invalid_saved_chunks) =
@@ -682,6 +710,7 @@ impl State {
             .set_chunk_borders(&self.device, config, self.stream_center);
         let borders_time = borders_started.elapsed();
         self.config = config;
+        self.save_world_settings();
 
         if let Some(menu) = self.menu.as_mut() {
             *menu = WorldSettingsMenu::from_config(config);
@@ -706,6 +735,18 @@ impl State {
         self.window.request_redraw();
     }
 
+    fn save_world_settings(&self) {
+        let settings = WorldSettingsSnapshot {
+            config: self.config,
+            terrain_mode: self.terrain_mode,
+            terrain_seed: self.terrain_seed,
+            center: self.stream_center,
+        };
+        if let Err(error) = save_world_settings(&self.save_root, settings) {
+            logging::error(format!("Falha ao salvar configurações do mundo: {error}"));
+        }
+    }
+
     fn save_loaded_chunks(&self) {
         let mut saved = 0usize;
         let mut failures = 0usize;
@@ -724,6 +765,7 @@ impl State {
         logging::info(format!(
             "Persistência concluída: {saved} chunks salvos; {failures} falhas."
         ));
+        self.save_world_settings();
     }
 
     fn build_desired_chunks(config: WorldConfig, center: ChunkCoord) -> HashSet<ChunkCoord> {
@@ -983,6 +1025,9 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => {
                 logging::info("Solicitação de fechamento recebida pela janela.");
+                state.stream_generation = state.stream_generation.wrapping_add(1);
+                state.streamer.cancel_pending();
+                state.pending_chunks.clear();
                 state.save_loaded_chunks();
                 event_loop.exit();
             }

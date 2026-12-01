@@ -139,6 +139,7 @@ async fn create_gpu_context() -> Result<GpuContext, String> {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
             force_fallback_adapter: false,
+            ..Default::default()
         })
         .await
         .map_err(|error| format!("Não foi possível encontrar um adaptador: {error}"))?;

@@ -64,7 +64,9 @@ pub fn run(repeats: usize) {
         },
     ];
 
-    println!("chunk_size,layer_height,radius,chunks,mode,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes");
+    println!(
+        "chunk_size,layer_height,radius,chunks,mode,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes"
+    );
 
     for config in configurations {
         if let Err(error) = config.validate() {

@@ -6,7 +6,7 @@ Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chun
 
 - `world`: mantém os dados lógicos dos blocos e o registro dos chunks carregados; gera chunks individualmente e fornece um pool de workers para a geração CPU assíncrona.
 - `mesh`: converte os dados de um chunk em vértices e índices, com face culling de referência e Greedy Meshing opcional.
-- `benchmark`: mede geração e construção de malhas na CPU em várias configurações.
+- `benchmark`: mede geração, construção completa de malhas, reconstrução incremental e construção paralela na CPU.
 - `renderer`: mantém os recursos da GPU, renderiza uma malha por chunk e desenha a grade de bordas dos chunks.
 - `app`: inicializa janela, superfície gráfica, entrada e ciclo principal.
 - `debug`: expõe métricas simples durante os testes.
@@ -35,6 +35,8 @@ A estrutura não cria objetos independentes por bloco.
 O mundo utiliza um `HashMap<ChunkCoord, Chunk>` para localizar chunks pelas coordenadas inteiras. A estrutura não assume que o mundo completo terá dimensões fixas. A região ativa é centrada no chunk horizontal observado pela câmera; ao cruzar uma fronteira, chunks fora do raio são descarregados e novos são solicitados aos workers. O raio define a região quadrada de chunks que permanece carregada.
 
 A região inicial padrão possui 9 × 9 chunks, de coordenadas -4 a 4 nos eixos X e Z; a configuração permite alterar esse raio. O modo padrão preenche uma camada plana. O modo opcional `TERRAIN_MODE=heightmap` usa ruído de valor 2D determinístico com `TERRAIN_SEED`; o campo `layer_height` define a altura máxima das colunas. As amostras usam coordenadas globais, evitando descontinuidade nas fronteiras entre chunks.
+
+A API `World::set_block(BlockPos, BlockId)` altera um bloco somente quando o chunk correspondente está carregado. Ela é usada pelos benchmarks de atualização e fornece a operação lógica básica para um futuro sistema de edição; a janela ainda não chama essa função.
 
 ## Construção da malha
 
@@ -68,17 +70,28 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 
 ## Limitações intencionais desta versão
 
-- Sem edição de blocos.
+- Sem edição de blocos pela interface/janela; a alteração programática via `World::set_block` é usada pelos benchmarks.
 - Sem jogador, entidades ou estruturas de gameplay.
 - Sem LOD ou Occlusion Culling.
 - Vértices armazenados em coordenadas de mundo em ponto flutuante; origem flutuante será considerada antes de ampliar o mundo para coordenadas muito distantes.
 
+## Benchmark de geração e malhagem
 
-## Benchmark
+`cargo run --release -- --benchmark` executa medições de CPU sem inicializar a janela ou a GPU. O programa mede geração de mundo e construção de malhas com os dois algoritmos em várias combinações de tamanho de chunk e raio. O resultado é CSV e usa a mediana de múltiplas execuções. O benchmark não mede upload, rasterização ou FPS.
 
-`cargo run --release -- --benchmark` executa medições de CPU sem inicializar a janela ou a GPU. O programa mede geração do mundo e construção de malhas com os dois algoritmos em várias combinações de tamanho de chunk e raio. O resultado é CSV e usa a mediana de múltiplas execuções. O benchmark não mede upload, rasterização ou FPS; essas medições precisam ser feitas em execução gráfica.
+## Benchmarks de atualização incremental
 
+Os comandos `--benchmark-partial-update` e `--benchmark-boundary-update` geram um mundo de teste com chunk size 16, altura 36 e raio 4. A alteração de bloco (Ground para Air) e sua restauração ocorrem fora da região cronometrada. Assim, a duração registrada representa a reconstrução CPU das malhas afetadas, não o custo completo da operação de edição nem o upload para GPU.
 
-## Geração de relevo
+- Atualização parcial: remove um bloco no interior do chunk central e mede a reconstrução de somente esse chunk.
+- Atualização de fronteira: remove um bloco junto à face positiva de X e mede o chunk central e seus seis vizinhos ortogonais carregados. Essa seleção reproduz a política atual de invalidação; embora a alteração esteja em uma única face, todos os vizinhos carregados são reconstruídos.
 
-O modo `Flat` continua sendo o padrão para referência e benchmarks iniciais. O modo `Heightmap` produz colunas sólidas com alturas variáveis, usando ruído de valor 2D suavizado. A amostragem é baseada nas coordenadas globais X/Z e num seed configurável, não na coordenada local do chunk. Isso garante a mesma altura nos dois lados de uma fronteira e permite reproduzir o mesmo mapa com o mesmo seed. O parâmetro `layer_height` limita a altura máxima e determina quantas camadas verticais de chunks são necessárias.
+Cada cenário executa Face Culling e Greedy Meshing, usa a mediana das repetições e gera um CSV separado. O arquivo registra quantos chunks foram reconstruídos e o tamanho resultante da geometria.
+
+## Benchmark de construção paralela
+
+`cargo run --release -- --benchmark-parallel` compara a construção de todas as malhas CPU de uma região plana de 17 × 17 chunks (289 chunks), para os dois algoritmos. São testadas 1, 2, 4 e 8 threads. Uma thread representa a execução sequencial; as outras configurações dividem os chunks entre workers usando `std::thread::scope`.
+
+A lista de chunks é preparada e ordenada antes da medição. Para execuções com mais de uma thread, a duração inclui criação das threads, construção das malhas, junção dos workers e consolidação das métricas. Isso mede o custo de ponta a ponta da estratégia paralela usada pelo benchmark, sem pressupor um pool persistente de workers. O CSV registra tempo mediano, aceleração em relação à execução sequencial e eficiência paralela.
+
+`cargo run --release -- --benchmark-all` executa o benchmark original, os dois cenários de atualização e o teste paralelo. Todos os benchmarks continuam limitados à CPU e devem ser executados em Release para comparação.

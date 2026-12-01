@@ -2,6 +2,7 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::{Arc, Condvar, Mutex},
 };
 
 use super::{BlockId, Chunk, ChunkCoord, WorldConfig};
@@ -14,6 +15,7 @@ const MAX_CHUNK_BYTES: usize = 64 * 64 * 64;
 #[derive(Clone, Debug)]
 pub struct ChunkStore {
     directory: PathBuf,
+    pending_saves: Arc<(Mutex<std::collections::HashMap<ChunkCoord, usize>>, Condvar)>,
 }
 
 impl ChunkStore {
@@ -30,7 +32,10 @@ impl ChunkStore {
             terrain_mode.as_str(),
             terrain_seed
         ));
-        Self { directory }
+        Self {
+            directory,
+            pending_saves: Arc::new((Mutex::new(std::collections::HashMap::new()), Condvar::new())),
+        }
     }
 
     pub fn directory(&self) -> &Path {
@@ -42,6 +47,7 @@ impl ChunkStore {
         config: WorldConfig,
         coord: ChunkCoord,
     ) -> Result<Option<Chunk>, String> {
+        self.wait_for_pending_saves(coord);
         let path = self.chunk_path(coord);
         let mut file = match File::open(&path) {
             Ok(file) => file,
@@ -111,6 +117,14 @@ impl ChunkStore {
     }
 
     pub fn save_chunk(&self, chunk: &Chunk) -> Result<(), String> {
+        let coord = chunk.coord();
+        self.begin_pending_save(coord);
+        let result = self.save_chunk_unlocked(chunk);
+        self.finish_pending_save(coord);
+        result
+    }
+
+    fn save_chunk_unlocked(&self, chunk: &Chunk) -> Result<(), String> {
         fs::create_dir_all(&self.directory).map_err(|error| {
             format!(
                 "Não foi possível criar {}: {error}",
@@ -156,6 +170,42 @@ impl ChunkStore {
             )
         })?;
         Ok(())
+    }
+
+    /// Marca uma escrita antes de enfileirá-la para que uma leitura do mesmo
+    /// chunk aguarde a conclusão da gravação pendente.
+    pub(crate) fn begin_pending_save(&self, coord: ChunkCoord) {
+        let (pending, _) = &*self.pending_saves;
+        if let Ok(mut pending) = pending.lock() {
+            *pending.entry(coord).or_insert(0) += 1;
+        }
+    }
+
+    pub(crate) fn finish_pending_save(&self, coord: ChunkCoord) {
+        let (pending, ready) = &*self.pending_saves;
+        if let Ok(mut pending) = pending.lock() {
+            if let Some(count) = pending.get_mut(&coord) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    pending.remove(&coord);
+                }
+            }
+            ready.notify_all();
+        }
+    }
+
+    fn wait_for_pending_saves(&self, coord: ChunkCoord) {
+        let (pending, ready) = &*self.pending_saves;
+        let Ok(mut pending) = pending.lock() else {
+            return;
+        };
+
+        while pending.get(&coord).copied().unwrap_or(0) > 0 {
+            pending = match ready.wait(pending) {
+                Ok(pending) => pending,
+                Err(_) => return,
+            };
+        }
     }
 
     fn chunk_path(&self, coord: ChunkCoord) -> PathBuf {

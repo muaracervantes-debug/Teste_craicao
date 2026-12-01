@@ -886,7 +886,8 @@ impl State {
             self.renderer.remove_chunk(coord);
             if let Some(chunk) = self.world.get_chunk(coord) {
                 let mesh = ChunkMesh::build_with_mode(chunk, &self.world, self.mesh_mode);
-                self.renderer.upload_chunk(&self.device, &self.queue, coord, &mesh);
+                self.renderer
+                    .upload_chunk(&self.device, &self.queue, coord, &mesh);
             }
         }
     }

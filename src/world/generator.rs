@@ -296,8 +296,9 @@ mod tests {
         };
         let center = ChunkCoord::new(5, 0, -3);
         let world = generate_world_around(config, center, TerrainMode::Flat, 0);
-        assert_eq!(world.chunk_count(), 9);
+        assert_eq!(world.chunk_count(), 18);
         assert!(world.get_chunk(ChunkCoord::new(4, 0, -4)).is_some());
+        assert!(world.get_chunk(ChunkCoord::new(4, 1, -4)).is_some());
         assert!(world.get_chunk(ChunkCoord::new(6, 0, -2)).is_some());
         assert!(world.get_chunk(ChunkCoord::new(0, 0, 0)).is_none());
     }

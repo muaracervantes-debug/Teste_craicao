@@ -91,10 +91,7 @@ mod tests {
     fn custom_chunk_size_maps_positions_correctly() {
         let position = BlockPos::new(17, 9, 23);
 
-        assert_eq!(
-            position.chunk_coord_with_size(8),
-            ChunkCoord::new(2, 1, 2)
-        );
+        assert_eq!(position.chunk_coord_with_size(8), ChunkCoord::new(2, 1, 2));
         assert_eq!(position.local_coords_with_size(8), [1, 1, 7]);
     }
 

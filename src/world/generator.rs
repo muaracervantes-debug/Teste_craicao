@@ -40,7 +40,10 @@ pub fn generate_world(config: WorldConfig) -> World {
         }
     }
 
-    debug_assert_eq!(world.chunk_count(), side * side * vertical_chunk_count as usize);
+    debug_assert_eq!(
+        world.chunk_count(),
+        side * side * vertical_chunk_count as usize
+    );
     world
 }
 

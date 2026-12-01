@@ -22,10 +22,8 @@ use crate::{
     debug::window_title,
     logging,
     mesh::ChunkMesh,
-    renderer::{menu_hit_test, MenuTarget, MenuVisual, OrbitCamera, Renderer},
-    world::{
-        World, WorldConfig, MAX_CHUNK_RADIUS, generate_world,
-    },
+    renderer::{MenuTarget, MenuVisual, OrbitCamera, Renderer, menu_hit_test},
+    world::{MAX_CHUNK_RADIUS, World, WorldConfig, generate_world},
 };
 
 const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -36,6 +34,7 @@ struct WorldSettingsMenu {
     chunk_size: String,
     chunk_radius: String,
     focused_field: usize,
+    select_all: bool,
     error: Option<String>,
 }
 
@@ -46,6 +45,7 @@ impl WorldSettingsMenu {
             chunk_size: config.chunk_size.to_string(),
             chunk_radius: config.chunk_radius.to_string(),
             focused_field: 0,
+            select_all: true,
             error: None,
         }
     }
@@ -87,6 +87,7 @@ impl WorldSettingsMenu {
             chunk_size: self.chunk_size.clone(),
             chunk_radius: self.chunk_radius.clone(),
             focused_field: self.focused_field,
+            select_all: self.select_all,
             total_chunks,
             solid_blocks,
             storage_mib,
@@ -104,10 +105,16 @@ impl WorldSettingsMenu {
 
     fn focus_next(&mut self) {
         self.focused_field = (self.focused_field + 1) % 3;
+        self.select_all = true;
         self.error = None;
     }
 
     fn append_digits(&mut self, text: &str) {
+        if self.select_all {
+            self.focused_value_mut().clear();
+            self.select_all = false;
+        }
+
         let value = self.focused_value_mut();
         for character in text.chars() {
             if character.is_ascii_digit() && value.len() < 4 {
@@ -118,12 +125,18 @@ impl WorldSettingsMenu {
     }
 
     fn backspace(&mut self) {
-        self.focused_value_mut().pop();
+        if self.select_all {
+            self.focused_value_mut().clear();
+        } else {
+            self.focused_value_mut().pop();
+        }
+        self.select_all = false;
         self.error = None;
     }
 
     fn clear_focused_value(&mut self) {
         self.focused_value_mut().clear();
+        self.select_all = false;
         self.error = None;
     }
 }
@@ -448,7 +461,7 @@ impl State {
         ];
 
         if self.menu.is_some() {
-            lines.push("SIMULATION PAUSED - ESC TO RESUME".to_owned());
+            lines.push("SIMULACAO PAUSADA - ESC RETOMA".to_owned());
         }
 
         lines
@@ -499,6 +512,7 @@ impl State {
             Some(MenuTarget::Field(index)) => {
                 if let Some(menu) = self.menu.as_mut() {
                     menu.focused_field = index;
+                    menu.select_all = true;
                     menu.error = None;
                 }
             }
@@ -556,7 +570,8 @@ impl State {
                 + mesh.indices.len() * std::mem::size_of::<u32>();
 
             let upload_started = Instant::now();
-            self.renderer.upload_chunk(&self.device, chunk.coord(), &mesh);
+            self.renderer
+                .upload_chunk(&self.device, chunk.coord(), &mesh);
             upload_time += upload_started.elapsed();
         }
 

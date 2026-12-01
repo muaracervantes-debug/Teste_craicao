@@ -6,6 +6,7 @@ pub struct MenuVisual {
     pub chunk_size: String,
     pub chunk_radius: String,
     pub focused_field: usize,
+    pub select_all: bool,
     pub total_chunks: u64,
     pub solid_blocks: u64,
     pub storage_mib: u64,
@@ -322,11 +323,7 @@ fn draw_menu(
     scale_factor: f32,
     menu: &MenuVisual,
 ) {
-    let layout = menu_layout(
-        screen_width as u32,
-        screen_height as u32,
-        scale_factor,
-    );
+    let layout = menu_layout(screen_width as u32, screen_height as u32, scale_factor);
     let panel = layout.panel;
     let scale = layout.glyph_scale;
 
@@ -341,19 +338,73 @@ fn draw_menu(
         [0.93, 0.95, 0.96, 0.99],
     );
     let border = 2.0 * scale;
-    push_rect(vertices, panel.x, panel.y, panel.width, border, screen_width, screen_height, [0.08, 0.10, 0.12, 1.0]);
-    push_rect(vertices, panel.x, panel.y + panel.height - border, panel.width, border, screen_width, screen_height, [0.08, 0.10, 0.12, 1.0]);
-    push_rect(vertices, panel.x, panel.y, border, panel.height, screen_width, screen_height, [0.08, 0.10, 0.12, 1.0]);
-    push_rect(vertices, panel.x + panel.width - border, panel.y, border, panel.height, screen_width, screen_height, [0.08, 0.10, 0.12, 1.0]);
+    push_rect(
+        vertices,
+        panel.x,
+        panel.y,
+        panel.width,
+        border,
+        screen_width,
+        screen_height,
+        [0.08, 0.10, 0.12, 1.0],
+    );
+    push_rect(
+        vertices,
+        panel.x,
+        panel.y + panel.height - border,
+        panel.width,
+        border,
+        screen_width,
+        screen_height,
+        [0.08, 0.10, 0.12, 1.0],
+    );
+    push_rect(
+        vertices,
+        panel.x,
+        panel.y,
+        border,
+        panel.height,
+        screen_width,
+        screen_height,
+        [0.08, 0.10, 0.12, 1.0],
+    );
+    push_rect(
+        vertices,
+        panel.x + panel.width - border,
+        panel.y,
+        border,
+        panel.height,
+        screen_width,
+        screen_height,
+        [0.08, 0.10, 0.12, 1.0],
+    );
 
     let text_x = panel.x + 14.0 * scale;
-    push_text(vertices, text_x, panel.y + 12.0 * scale, scale, "WORLD CONFIGURATION - PAUSED", screen_width, screen_height, [0.02, 0.03, 0.04, 1.0]);
-    push_text(vertices, text_x, panel.y + 31.0 * scale, scale, "TYPE VALUES. ENTER = APPLY. ESC = RESUME", screen_width, screen_height, [0.12, 0.15, 0.17, 1.0]);
+    push_text(
+        vertices,
+        text_x,
+        panel.y + 12.0 * scale,
+        scale,
+        "CONFIGURACAO DO MUNDO - PAUSADO",
+        screen_width,
+        screen_height,
+        [0.02, 0.03, 0.04, 1.0],
+    );
+    push_text(
+        vertices,
+        text_x,
+        panel.y + 31.0 * scale,
+        scale,
+        "DIGITE OS VALORES. ENTER APLICA. ESC RETOMA",
+        screen_width,
+        screen_height,
+        [0.12, 0.15, 0.17, 1.0],
+    );
 
     let labels = [
-        "LAYER HEIGHT (BLOCKS):",
-        "CHUNK SIZE (EACH AXIS):",
-        "CHUNK RADIUS (CHUNKS):",
+        "ALTURA DO TERRENO:",
+        "TAMANHO DO CHUNK:",
+        "RAIO DE CHUNKS:",
     ];
     let values = [&menu.layer_height, &menu.chunk_size, &menu.chunk_radius];
 
@@ -371,6 +422,11 @@ fn draw_menu(
             [0.02, 0.03, 0.04, 1.0],
         );
 
+        let field_fill = if focused && menu.select_all {
+            [0.86, 0.91, 0.98, 1.0]
+        } else {
+            [1.0, 1.0, 1.0, 1.0]
+        };
         push_rect(
             vertices,
             field.x,
@@ -379,14 +435,54 @@ fn draw_menu(
             field.height,
             screen_width,
             screen_height,
-            [1.0, 1.0, 1.0, 1.0],
+            field_fill,
         );
-        let field_border = if focused { [0.05, 0.18, 0.43, 1.0] } else { [0.35, 0.38, 0.40, 1.0] };
+        let field_border = if focused {
+            [0.05, 0.18, 0.43, 1.0]
+        } else {
+            [0.35, 0.38, 0.40, 1.0]
+        };
         let thickness = if focused { 2.0 * scale } else { scale };
-        push_rect(vertices, field.x, field.y, field.width, thickness, screen_width, screen_height, field_border);
-        push_rect(vertices, field.x, field.y + field.height - thickness, field.width, thickness, screen_width, screen_height, field_border);
-        push_rect(vertices, field.x, field.y, thickness, field.height, screen_width, screen_height, field_border);
-        push_rect(vertices, field.x + field.width - thickness, field.y, thickness, field.height, screen_width, screen_height, field_border);
+        push_rect(
+            vertices,
+            field.x,
+            field.y,
+            field.width,
+            thickness,
+            screen_width,
+            screen_height,
+            field_border,
+        );
+        push_rect(
+            vertices,
+            field.x,
+            field.y + field.height - thickness,
+            field.width,
+            thickness,
+            screen_width,
+            screen_height,
+            field_border,
+        );
+        push_rect(
+            vertices,
+            field.x,
+            field.y,
+            thickness,
+            field.height,
+            screen_width,
+            screen_height,
+            field_border,
+        );
+        push_rect(
+            vertices,
+            field.x + field.width - thickness,
+            field.y,
+            thickness,
+            field.height,
+            screen_width,
+            screen_height,
+            field_border,
+        );
 
         let value = if focused {
             format!("{}_", values[index])
@@ -410,7 +506,7 @@ fn draw_menu(
         text_x,
         panel.y + 158.0 * scale,
         scale,
-        &format!("TOTAL CHUNKS: {}", menu.total_chunks),
+        &format!("TOTAL DE CHUNKS: {}", menu.total_chunks),
         screen_width,
         screen_height,
         [0.02, 0.03, 0.04, 1.0],
@@ -420,7 +516,7 @@ fn draw_menu(
         text_x,
         panel.y + 174.0 * scale,
         scale,
-        &format!("SOLID BLOCKS: {}", menu.solid_blocks),
+        &format!("BLOCOS SOLIDOS: {}", menu.solid_blocks),
         screen_width,
         screen_height,
         [0.02, 0.03, 0.04, 1.0],
@@ -430,7 +526,7 @@ fn draw_menu(
         text_x,
         panel.y + 190.0 * scale,
         scale,
-        &format!("BLOCK STORAGE: {} MIB EST", menu.storage_mib),
+        &format!("MEMORIA DOS BLOCOS: {} MIB EST", menu.storage_mib),
         screen_width,
         screen_height,
         [0.02, 0.03, 0.04, 1.0],
@@ -465,7 +561,7 @@ fn draw_menu(
         layout.apply.x + 12.0 * scale,
         layout.apply.y + 6.0 * scale,
         scale,
-        "APPLY",
+        "APLICAR",
         screen_width,
         screen_height,
         [1.0, 1.0, 1.0, 1.0],
@@ -486,7 +582,7 @@ fn draw_menu(
         layout.cancel.x + 7.0 * scale,
         layout.cancel.y + 6.0 * scale,
         scale,
-        "CANCEL",
+        "CANCELAR",
         screen_width,
         screen_height,
         [0.02, 0.03, 0.04, 1.0],

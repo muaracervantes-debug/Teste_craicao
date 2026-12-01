@@ -51,7 +51,8 @@ impl WorldConfig {
     }
 
     pub fn total_chunk_count(self) -> u64 {
-        self.horizontal_chunk_count().saturating_mul(self.vertical_chunk_count())
+        self.horizontal_chunk_count()
+            .saturating_mul(self.vertical_chunk_count())
     }
 
     pub fn solid_block_count(self) -> u64 {

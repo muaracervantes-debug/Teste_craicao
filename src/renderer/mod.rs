@@ -3,5 +3,5 @@ mod hud;
 mod renderer;
 
 pub use camera::OrbitCamera;
-pub use hud::{menu_hit_test, MenuTarget, MenuVisual};
+pub use hud::{MenuTarget, MenuVisual, menu_hit_test};
 pub use renderer::Renderer;

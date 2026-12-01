@@ -1,5 +1,7 @@
 use std::{
+    fs::File,
     hint::black_box,
+    io::{BufWriter, Write},
     time::{Duration, Instant},
 };
 
@@ -84,9 +86,22 @@ pub fn run(repeats: usize) {
     ];
 
     eprintln!("[benchmark] iniciado; repetições por configuração: {repeats}");
-    println!(
-        "chunk_size,layer_height,radius,chunks,mode,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes"
-    );
+
+    // O arquivo é criado no diretório de trabalho de onde o comando Cargo foi executado.
+    let file = match File::create("benchmark_results.csv") {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!("[benchmark] não foi possível criar benchmark_results.csv: {error}");
+            return;
+        }
+    };
+    let mut csv_file = BufWriter::new(file);
+    let header = "chunk_size,layer_height,radius,chunks,mode,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes";
+    println!("{header}");
+    if let Err(error) = writeln!(csv_file, "{header}") {
+        eprintln!("[benchmark] erro ao escrever o cabeçalho do CSV: {error}");
+        return;
+    }
 
     for (config_index, config) in configurations.into_iter().enumerate() {
         if let Err(error) = config.validate() {
@@ -155,7 +170,7 @@ pub fn run(repeats: usize) {
         let face_ms = median(face_samples).as_secs_f64() * 1000.0;
         let greedy_ms = median(greedy_samples).as_secs_f64() * 1000.0;
 
-        println!(
+        let face_row = format!(
             "{},{},{},{},face_culling,{:.3},{:.3},{},{},{}",
             config.chunk_size,
             config.layer_height,
@@ -167,7 +182,7 @@ pub fn run(repeats: usize) {
             face_totals.triangles,
             face_totals.geometry_bytes
         );
-        println!(
+        let greedy_row = format!(
             "{},{},{},{},greedy,{:.3},{:.3},{},{},{}",
             config.chunk_size,
             config.layer_height,
@@ -179,6 +194,13 @@ pub fn run(repeats: usize) {
             greedy_totals.triangles,
             greedy_totals.geometry_bytes
         );
+
+        println!("{face_row}");
+        println!("{greedy_row}");
+        if let Err(error) = writeln!(csv_file, "{face_row}\n{greedy_row}") {
+            eprintln!("[benchmark] erro ao escrever os resultados no CSV: {error}");
+            return;
+        }
         eprintln!(
             "[benchmark] configuração {}/{} concluída",
             config_index + 1,
@@ -186,5 +208,12 @@ pub fn run(repeats: usize) {
         );
     }
 
+    if let Err(error) = csv_file.flush() {
+        eprintln!("[benchmark] erro ao finalizar benchmark_results.csv: {error}");
+        return;
+    }
+    eprintln!("[benchmark] CSV salvo em: {}", std::env::current_dir()
+        .map(|path| path.join("benchmark_results.csv").display().to_string())
+        .unwrap_or_else(|_| "benchmark_results.csv".to_owned()));
     eprintln!("[benchmark] finalizado");
 }

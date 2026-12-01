@@ -1,6 +1,7 @@
 use std::{
     fs::File,
     io::{BufWriter, Write},
+    sync::Barrier,
     thread,
     time::{Duration, Instant},
 };
@@ -31,7 +32,7 @@ pub(super) fn run(repeats: usize) {
         }
     };
     let mut csv_file = BufWriter::new(file);
-    let header = "chunk_size,layer_height,radius,chunks,mode,threads,meshing_median_ms,serial_baseline_ms,speedup,parallel_efficiency_pct,vertices,triangles,geometry_bytes";
+    let header = "chunk_size,layer_height,radius,chunks,mode,threads,end_to_end_median_ms,mesh_phase_median_ms,serial_mesh_phase_ms,mesh_phase_speedup,mesh_phase_efficiency_pct,end_to_end_speedup,vertices,triangles,geometry_bytes";
     println!("{header}");
     if let Err(error) = writeln!(csv_file, "{header}") {
         eprintln!("[benchmark-parallel] erro ao escrever cabeçalho: {error}");
@@ -45,17 +46,20 @@ pub(super) fn run(repeats: usize) {
     );
 
     for mode in [MeshingMode::FaceCulling, MeshingMode::Greedy] {
-        let mut serial_baseline_ms = None;
+        let mut serial_mesh_phase_ms = None;
+        let mut serial_end_to_end_ms = None;
         let mut reference_totals = None;
 
         for requested_threads in THREAD_COUNTS {
-            let mut samples = Vec::with_capacity(repeats);
+            let mut end_to_end_samples = Vec::with_capacity(repeats);
+            let mut mesh_phase_samples = Vec::with_capacity(repeats);
             let mut measured_totals = MeshTotals::default();
 
             for iteration in 0..repeats {
-                let (elapsed, totals) =
+                let (end_to_end, mesh_phase, totals) =
                     measure_meshes(&world, mode, requested_threads);
-                samples.push(elapsed);
+                end_to_end_samples.push(end_to_end);
+                mesh_phase_samples.push(mesh_phase);
                 measured_totals = totals;
 
                 eprintln!(
@@ -76,27 +80,34 @@ pub(super) fn run(repeats: usize) {
                 reference_totals = Some(measured_totals);
             }
 
-            let elapsed_ms = median(samples).as_secs_f64() * 1000.0;
-            let baseline_ms = serial_baseline_ms.unwrap_or(elapsed_ms);
-            let speedup = baseline_ms / elapsed_ms.max(f64::EPSILON);
-            let efficiency_pct = speedup / requested_threads as f64 * 100.0;
+            let end_to_end_ms = median(end_to_end_samples).as_secs_f64() * 1000.0;
+            let mesh_phase_ms = median(mesh_phase_samples).as_secs_f64() * 1000.0;
+            let baseline_mesh_ms = serial_mesh_phase_ms.unwrap_or(mesh_phase_ms);
+            let baseline_total_ms = serial_end_to_end_ms.unwrap_or(end_to_end_ms);
+            let mesh_phase_speedup = baseline_mesh_ms / mesh_phase_ms.max(f64::EPSILON);
+            let mesh_phase_efficiency =
+                mesh_phase_speedup / requested_threads as f64 * 100.0;
+            let end_to_end_speedup = baseline_total_ms / end_to_end_ms.max(f64::EPSILON);
 
             if requested_threads == 1 {
-                serial_baseline_ms = Some(elapsed_ms);
+                serial_mesh_phase_ms = Some(mesh_phase_ms);
+                serial_end_to_end_ms = Some(end_to_end_ms);
             }
 
             let row = format!(
-                "{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.1},{},{},{}",
+                "{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.1},{:.3},{},{},{}",
                 PARALLEL_CONFIG.chunk_size,
                 PARALLEL_CONFIG.layer_height,
                 PARALLEL_CONFIG.chunk_radius,
                 world.chunk_count(),
                 mode.as_str(),
                 requested_threads,
-                elapsed_ms,
-                baseline_ms,
-                speedup,
-                efficiency_pct,
+                end_to_end_ms,
+                mesh_phase_ms,
+                baseline_mesh_ms,
+                mesh_phase_speedup,
+                mesh_phase_efficiency,
+                end_to_end_speedup,
                 measured_totals.vertices,
                 measured_totals.triangles,
                 measured_totals.geometry_bytes
@@ -118,14 +129,15 @@ pub(super) fn run(repeats: usize) {
     eprintln!("[benchmark-parallel] resultados salvos em benchmark_parallel_results.csv");
 }
 
-/// Mede a reconstrução de todas as malhas CPU. A preparação e a ordenação
-/// dos chunks ficam fora do intervalo cronometrado; criação e junção das
-/// threads fazem parte do tempo das execuções paralelas.
+/// Mede a reconstrução de todas as malhas CPU.
+/// A preparação e a ordenação ficam fora da medição.
+/// Para múltiplas threads, end_to_end inclui criação e junção; mesh_phase
+/// começa somente depois que todos os workers foram criados e aguardam a barreira.
 fn measure_meshes(
     world: &World,
     mode: MeshingMode,
     requested_threads: usize,
-) -> (Duration, MeshTotals) {
+) -> (Duration, Duration, MeshTotals) {
     let mut chunks: Vec<&Chunk> = world.chunks().collect();
     chunks.sort_unstable_by_key(|chunk| {
         let coord = chunk.coord();
@@ -140,16 +152,20 @@ fn measure_meshes(
         for chunk in &chunks {
             totals.include(ChunkMesh::build_with_mode(chunk, world, mode));
         }
-        return (started.elapsed(), totals);
+        let elapsed = started.elapsed();
+        return (elapsed, elapsed, totals);
     }
 
-    let started = Instant::now();
-    let totals = thread::scope(|scope| {
+    let end_to_end_started = Instant::now();
+    let barrier = Barrier::new(worker_count + 1);
+    let (totals, mesh_phase_elapsed) = thread::scope(|scope| {
         let mut handles = Vec::with_capacity(worker_count);
 
         for worker_index in 0..worker_count {
             let chunk_list = &chunks;
+            let start_barrier = &barrier;
             handles.push(scope.spawn(move || {
+                start_barrier.wait();
                 let mut local_totals = MeshTotals::default();
 
                 // Distribuição determinística em rodízio para equilibrar a quantidade
@@ -162,6 +178,11 @@ fn measure_meshes(
             }));
         }
 
+        // Todos os workers já foram criados. A barreira separa o custo de
+        // inicialização do tempo dedicado à construção concorrente das malhas.
+        let mesh_phase_started = Instant::now();
+        barrier.wait();
+
         let mut combined = MeshTotals::default();
         for handle in handles {
             combined.merge(
@@ -170,8 +191,12 @@ fn measure_meshes(
                     .expect("Worker de benchmark de malhas terminou com panic."),
             );
         }
-        combined
+        (combined, mesh_phase_started.elapsed())
     });
 
-    (started.elapsed(), totals)
+    (
+        end_to_end_started.elapsed(),
+        mesh_phase_elapsed,
+        totals,
+    )
 }

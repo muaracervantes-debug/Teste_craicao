@@ -6,6 +6,8 @@ use std::{
 
 use super::{Chunk, ChunkCoord, TerrainMode, WorldConfig, generate_chunk};
 
+const MAX_QUEUED_JOBS: usize = 2048;
+
 struct ChunkJob {
     config: WorldConfig,
     coord: ChunkCoord,
@@ -123,7 +125,7 @@ impl ChunkWorkerPool {
             return false;
         };
 
-        if state.stopping {
+        if state.stopping || state.jobs.len() >= MAX_QUEUED_JOBS {
             return false;
         }
 
@@ -136,6 +138,17 @@ impl ChunkWorkerPool {
         });
         self.shared.ready.notify_one();
         true
+    }
+
+    /// Descarta solicitações ainda não iniciadas, por exemplo ao mudar a região ativa.
+    /// Tarefas já em execução terminam normalmente e são filtradas pelo epoch do resultado.
+    pub fn cancel_pending(&self) -> usize {
+        let Ok(mut state) = self.shared.state.lock() else {
+            return 0;
+        };
+        let discarded = state.jobs.len();
+        state.jobs.clear();
+        discarded
     }
 
     pub fn try_recv(&self) -> Option<GeneratedChunk> {

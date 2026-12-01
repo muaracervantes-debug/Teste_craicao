@@ -446,7 +446,8 @@ mod border_tests {
 
     #[test]
     fn default_world_border_grid_has_expected_vertex_count() {
-        let vertices = build_chunk_border_vertices(WorldConfig::default(), ChunkCoord::new(0, 0, 0));
+        let vertices =
+            build_chunk_border_vertices(WorldConfig::default(), ChunkCoord::new(0, 0, 0));
 
         // 100 arestas verticais + 40 horizontais, dois vértices por aresta.
         assert_eq!(vertices.len(), 280);

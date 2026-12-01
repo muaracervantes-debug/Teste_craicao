@@ -65,7 +65,7 @@ fn run_inner(repeats: usize) -> Result<(), String> {
     let file = File::create("benchmark_gpu_update_results.csv")
         .map_err(|error| format!("Não foi possível criar o CSV: {error}"))?;
     let mut csv = BufWriter::new(file);
-    let header = "scenario,adapter,backend,device_type,chunk_size,layer_height,radius,total_chunks,mode,affected_chunks,repeats,warmup_runs,cpu_mesh_median_ms,gpu_buffer_create_median_ms,gpu_write_submit_wait_median_ms,total_update_median_ms,cpu_geometry_bytes,gpu_buffer_bytes,vertices,triangles,upload_mib_per_s";
+    let header = "scenario,adapter,backend,device_type,chunk_size,layer_height,radius,total_chunks,mode,affected_chunks,repeats,warmup_runs,cpu_mesh_median_ms,gpu_buffer_create_median_ms,gpu_write_submit_wait_median_ms,total_update_median_ms,cpu_geometry_bytes,gpu_buffer_bytes,vertices,triangles,effective_upload_mib_per_s";
     println!("{header}");
     writeln!(csv, "{header}")
         .map_err(|error| format!("Não foi possível escrever o cabeçalho do CSV: {error}"))?;

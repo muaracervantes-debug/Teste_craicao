@@ -41,11 +41,7 @@ pub fn generate_world(config: WorldConfig) -> World {
 
 /// Gera chunks cúbicos usando uma altura máxima configurável.
 /// No modo Heightmap, cada coluna recebe uma altura determinística entre 1 e layer_height.
-pub fn generate_world_with_mode(
-    config: WorldConfig,
-    mode: TerrainMode,
-    seed: u32,
-) -> World {
+pub fn generate_world_with_mode(config: WorldConfig, mode: TerrainMode, seed: u32) -> World {
     assert!(
         config.validate().is_ok(),
         "Configuração de mundo inválida: {:?}",
@@ -131,9 +127,8 @@ fn height_at(x: i32, z: i32, max_height: i32, seed: u32) -> i32 {
 }
 
 fn lattice_noise(x: i32, z: i32, seed: u32) -> f32 {
-    let mut value = seed
-        ^ (x as u32).wrapping_mul(0x9E37_79B9)
-        ^ (z as u32).wrapping_mul(0x85EB_CA6B);
+    let mut value =
+        seed ^ (x as u32).wrapping_mul(0x9E37_79B9) ^ (z as u32).wrapping_mul(0x85EB_CA6B);
     value ^= value >> 16;
     value = value.wrapping_mul(0x7FEB_352D);
     value ^= value >> 15;
@@ -261,10 +256,7 @@ mod tests {
                 for y in 0..height {
                     assert_eq!(world.get_block(BlockPos::new(x, y, z)), BlockId::Ground);
                 }
-                assert_eq!(
-                    world.get_block(BlockPos::new(x, height, z)),
-                    BlockId::Air
-                );
+                assert_eq!(world.get_block(BlockPos::new(x, height, z)), BlockId::Air);
             }
         }
     }

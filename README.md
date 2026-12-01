@@ -66,7 +66,7 @@ cargo run --release
 
 ## Benchmark de CPU
 
-O benchmark roda sem abrir janela ou inicializar a GPU. Ele compara geração do mundo, tempo de construção das malhas, quantidade de vértices/triângulos e memória estimada da geometria entre face culling e Greedy Meshing, em diferentes tamanhos de chunk e regiões.
+O benchmark original roda sem abrir janela ou inicializar a GPU. Ele compara geração do mundo, tempo de construção das malhas, quantidade de vértices/triângulos e memória estimada da geometria entre face culling e Greedy Meshing, em diferentes tamanhos de chunk e regiões.
 
 ```powershell
 cargo run --release -- --benchmark
@@ -79,7 +79,49 @@ $env:BENCHMARK_REPEATS = "5"
 cargo run --release -- --benchmark
 ```
 
-Os resultados são exibidos no terminal e salvos automaticamente em `benchmark_results.csv`, no diretório em que o comando foi executado (normalmente a pasta raiz do projeto). O arquivo é recriado a cada execução. O benchmark mede somente as etapas de CPU; não mede upload de buffers, tempo de GPU ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
+Os resultados são exibidos no terminal e salvos automaticamente em `benchmark_results.csv`, no diretório em que o comando foi executado (normalmente a pasta raiz do projeto). O arquivo é recriado a cada execução.
+
+### Benchmark de atualização de chunks
+
+Os dois testes seguintes medem o tempo de reconstrução das malhas CPU depois de uma alteração de bloco. A alteração e a restauração do bloco acontecem fora do intervalo cronometrado; a medição cobre somente a reconstrução das malhas afetadas.
+
+**1. Atualização parcial — somente o chunk alterado:**
+
+```powershell
+cargo run --release -- --benchmark-partial-update
+```
+
+O teste remove temporariamente um bloco no interior de um chunk e reconstrói somente a malha desse chunk. O resultado é salvo em `benchmark_partial_update.csv`.
+
+**2. Atualização de fronteira — chunk alterado e vizinhos:**
+
+```powershell
+cargo run --release -- --benchmark-boundary-update
+```
+
+O bloco é removido junto à face positiva de X. O teste reconstrói a malha do chunk alterado e a dos seis vizinhos ortogonais carregados, reproduzindo a política de invalidação usada atualmente pelo streaming. A configuração do teste mantém os seis vizinhos disponíveis. O resultado é salvo em `benchmark_boundary_update.csv`.
+
+Ambos os testes executam face culling e Greedy Meshing e registram quantidade de chunks reconstruídos, tempo mediano, vértices, triângulos e memória estimada da geometria.
+
+### Benchmark de construção paralela
+
+Para comparar a construção das malhas com diferentes quantidades de threads:
+
+```powershell
+cargo run --release -- --benchmark-parallel
+```
+
+O teste usa uma região de 17 × 17 chunks (289 chunks), compara face culling e Greedy Meshing e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. Nas execuções com mais threads, o tempo inclui criação e junção das threads, mas não inclui geração do mundo nem ordenação/preparação da lista de chunks. O resultado é salvo em `benchmark_parallel_results.csv`, com tempo mediano, aceleração (`speedup`) e eficiência paralela.
+
+### Executar todos os benchmarks
+
+```powershell
+cargo run --release -- --benchmark-all
+```
+
+Esse comando executa o benchmark original, os dois testes de atualização e o teste de construção paralela. Cada conjunto gera seu próprio CSV. Os arquivos correspondentes são recriados a cada execução.
+
+**Limitações das medições:** todos esses benchmarks medem etapas de CPU. Eles não medem upload de buffers, rasterização, tempo de GPU ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
 
 ## Persistência do mundo
 
@@ -90,7 +132,7 @@ $env:WORLD_SAVE_DIR = "D:\Jogos\Teste_craicao\saves"
 cargo run --release
 ```
 
-O protótipo salva chunks ao descarregá-los, restaura arquivos existentes antes de gerar novamente e registra a configuração do mundo, o modo/seed do terreno e a posição central da região ativa. Ao abrir novamente, o mesmo mundo e a mesma região são restaurados. A persistência ainda não representa alterações de gameplay, pois o protótipo não possui edição de blocos.
+O protótipo salva chunks ao descarregá-los, restaura arquivos existentes antes de gerar novamente e registra a configuração do mundo, o modo/seed do terreno e a posição central da região ativa. Ao abrir novamente, o mesmo mundo e a mesma região são restaurados. A persistência ainda não representa alterações feitas durante o gameplay.
 
 Para iniciar um mundo limpo, feche o programa e apague a pasta definida em `WORLD_SAVE_DIR` (ou a pasta `world_chunks` padrão). A configuração persistida prevalece sobre `CHUNK_RADIUS`, `TERRAIN_MODE` e `TERRAIN_SEED`; remova os arquivos salvos para que as variáveis de ambiente voltem a definir o mundo inicial.
 
@@ -121,6 +163,8 @@ Não existe personagem no mundo: os controles movem somente a câmera de inspeç
 - `src/renderer`: câmera, pipelines wgpu e buffers por chunk.
 - `src/app`: inicialização, janela, entrada e ciclo principal.
 - `src/benchmark.rs`: benchmark reproduzível das etapas de CPU.
+- `src/benchmark/updates.rs`: benchmarks de atualização parcial e de fronteira.
+- `src/benchmark/parallel.rs`: comparação da construção sequencial e paralela.
 - `src/debug`: métricas apresentadas na janela.
 - `src/shaders`: shaders WGSL do terreno e da interface.
 
@@ -128,6 +172,6 @@ Cada chunk armazena seus blocos em memória contígua. A geometria é construíd
 
 ## Limitações atuais
 
-A câmera mantém uma região quadrada de chunks carregada ao seu redor. Chunks novos são carregados/gerados por um pool fixo de workers, enquanto chunks fora do raio são descarregados e salvos em disco. A chegada ou saída de um chunk atualiza somente ele e seus vizinhos imediatos para corrigir faces de fronteira. Ainda não há edição de blocos, LOD ou origem flutuante. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
+A câmera mantém uma região quadrada de chunks carregada ao seu redor. Chunks novos são carregados/gerados por um pool fixo de workers, enquanto chunks fora do raio são descarregados e salvos em disco. A chegada ou saída de um chunk atualiza somente ele e seus vizinhos imediatos para corrigir faces de fronteira. A API lógica `World::set_block` permite alterar blocos programaticamente e é usada pelos benchmarks, mas a janela ainda não possui edição/interação de blocos. Ainda não há LOD ou origem flutuante. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
 
 O GitHub Actions valida formatação, testes, compilação e build Release para Windows x64.

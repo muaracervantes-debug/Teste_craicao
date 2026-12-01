@@ -42,10 +42,26 @@ fn median(mut samples: Vec<Duration>) -> Duration {
 pub fn run(repeats: usize) {
     let repeats = repeats.clamp(1, 20);
     let configurations = [
-        WorldConfig { chunk_size: 8, layer_height: 4, chunk_radius: 4 },
-        WorldConfig { chunk_size: 16, layer_height: 4, chunk_radius: 4 },
-        WorldConfig { chunk_size: 32, layer_height: 4, chunk_radius: 4 },
-        WorldConfig { chunk_size: 16, layer_height: 4, chunk_radius: 8 },
+        WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 4,
+        },
+        WorldConfig {
+            chunk_size: 16,
+            layer_height: 4,
+            chunk_radius: 4,
+        },
+        WorldConfig {
+            chunk_size: 32,
+            layer_height: 4,
+            chunk_radius: 4,
+        },
+        WorldConfig {
+            chunk_size: 16,
+            layer_height: 4,
+            chunk_radius: 8,
+        },
     ];
 
     println!("chunk_size,layer_height,radius,chunks,mode,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes");
@@ -96,14 +112,26 @@ pub fn run(repeats: usize) {
 
         println!(
             "{},{},{},{},face_culling,{:.3},{:.3},{},{},{}",
-            config.chunk_size, config.layer_height, config.chunk_radius, chunk_count,
-            generation_ms, face_ms, face_totals.vertices, face_totals.triangles,
+            config.chunk_size,
+            config.layer_height,
+            config.chunk_radius,
+            chunk_count,
+            generation_ms,
+            face_ms,
+            face_totals.vertices,
+            face_totals.triangles,
             face_totals.geometry_bytes
         );
         println!(
             "{},{},{},{},greedy,{:.3},{:.3},{},{},{}",
-            config.chunk_size, config.layer_height, config.chunk_radius, chunk_count,
-            generation_ms, greedy_ms, greedy_totals.vertices, greedy_totals.triangles,
+            config.chunk_size,
+            config.layer_height,
+            config.chunk_radius,
+            chunk_count,
+            generation_ms,
+            greedy_ms,
+            greedy_totals.vertices,
+            greedy_totals.triangles,
             greedy_totals.geometry_bytes
         );
     }

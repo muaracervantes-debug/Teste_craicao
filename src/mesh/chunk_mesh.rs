@@ -9,12 +9,30 @@ struct Face {
 }
 
 const FACES: [Face; 6] = [
-    Face { normal: BlockPos::new(0, 1, 0), color: [0.36, 0.53, 0.25] },
-    Face { normal: BlockPos::new(0, -1, 0), color: [0.16, 0.23, 0.13] },
-    Face { normal: BlockPos::new(1, 0, 0), color: [0.25, 0.39, 0.19] },
-    Face { normal: BlockPos::new(-1, 0, 0), color: [0.29, 0.44, 0.22] },
-    Face { normal: BlockPos::new(0, 0, 1), color: [0.23, 0.36, 0.18] },
-    Face { normal: BlockPos::new(0, 0, -1), color: [0.31, 0.46, 0.23] },
+    Face {
+        normal: BlockPos::new(0, 1, 0),
+        color: [0.36, 0.53, 0.25],
+    },
+    Face {
+        normal: BlockPos::new(0, -1, 0),
+        color: [0.16, 0.23, 0.13],
+    },
+    Face {
+        normal: BlockPos::new(1, 0, 0),
+        color: [0.25, 0.39, 0.19],
+    },
+    Face {
+        normal: BlockPos::new(-1, 0, 0),
+        color: [0.29, 0.44, 0.22],
+    },
+    Face {
+        normal: BlockPos::new(0, 0, 1),
+        color: [0.23, 0.36, 0.18],
+    },
+    Face {
+        normal: BlockPos::new(0, 0, -1),
+        color: [0.31, 0.46, 0.23],
+    },
 ];
 
 /// Algoritmo usado para transformar os blocos de um chunk em geometria.
@@ -149,12 +167,8 @@ impl ChunkMesh {
 
                         let [x, y, z] = mask_local_coords(face_index, slice, u, v);
                         let base = chunk.block_world_position(x, y, z);
-                        let corners = greedy_face_corners(
-                            base,
-                            face_index,
-                            width as i32,
-                            height as i32,
-                        );
+                        let corners =
+                            greedy_face_corners(base, face_index, width as i32, height as i32);
                         mesh.push_face(corners, face.color);
                         u += width;
                     }
@@ -228,30 +242,39 @@ fn greedy_face_corners(
         // +Y, width em X e height em Z.
         0 => {
             let plane = y + 1.0;
-            [[x, plane, z], [x, plane, z + h], [x + w, plane, z + h], [x + w, plane, z]]
+            [
+                [x, plane, z],
+                [x, plane, z + h],
+                [x + w, plane, z + h],
+                [x + w, plane, z],
+            ]
         }
         // -Y, width em X e height em Z.
-        1 => {
-            [[x, y, z], [x + w, y, z], [x + w, y, z + h], [x, y, z + h]]
-        }
+        1 => [[x, y, z], [x + w, y, z], [x + w, y, z + h], [x, y, z + h]],
         // +X, width em Z e height em Y.
         2 => {
             let plane = x + 1.0;
-            [[plane, y, z], [plane, y + h, z], [plane, y + h, z + w], [plane, y, z + w]]
+            [
+                [plane, y, z],
+                [plane, y + h, z],
+                [plane, y + h, z + w],
+                [plane, y, z + w],
+            ]
         }
         // -X, width em Z e height em Y.
-        3 => {
-            [[x, y, z], [x, y, z + w], [x, y + h, z + w], [x, y + h, z]]
-        }
+        3 => [[x, y, z], [x, y, z + w], [x, y + h, z + w], [x, y + h, z]],
         // +Z, width em X e height em Y.
         4 => {
             let plane = z + 1.0;
-            [[x, y, plane], [x + w, y, plane], [x + w, y + h, plane], [x, y + h, plane]]
+            [
+                [x, y, plane],
+                [x + w, y, plane],
+                [x + w, y + h, plane],
+                [x, y + h, plane],
+            ]
         }
         // -Z, width em X e height em Y.
-        5 => {
-            [[x, y, z], [x, y + h, z], [x + w, y + h, z], [x + w, y, z]]
-        }
+        5 => [[x, y, z], [x, y + h, z], [x + w, y + h, z], [x + w, y, z]],
         _ => unreachable!("Índice de face inválido."),
     }
 }

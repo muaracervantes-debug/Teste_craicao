@@ -250,7 +250,10 @@ impl State {
             ..WorldConfig::default()
         };
         let mesh_mode = MeshingMode::from_env();
-        logging::info(format!("Algoritmo de malha selecionado: {}.", mesh_mode.as_str()));
+        logging::info(format!(
+            "Algoritmo de malha selecionado: {}.",
+            mesh_mode.as_str()
+        ));
         logging::info(format!(
             "Gerando mundo: raio {}, chunk {} e altura {}.",
             config.chunk_radius, config.chunk_size, config.layer_height
@@ -557,7 +560,10 @@ impl State {
 
         logging::info(format!(
             "Reconstruindo mundo: raio {}, chunk {}, altura {}, malha {}.",
-            config.chunk_radius, config.chunk_size, config.layer_height, self.mesh_mode.as_str()
+            config.chunk_radius,
+            config.chunk_size,
+            config.layer_height,
+            self.mesh_mode.as_str()
         ));
 
         // Libera primeiro os buffers e os dados antigos para reduzir o pico de memória.

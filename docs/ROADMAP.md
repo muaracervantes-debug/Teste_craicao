@@ -12,6 +12,10 @@
 - [x] Remoção de faces internas, inclusive entre chunks vizinhos.
 - [x] Renderização com buffers reutilizáveis por chunk.
 - [x] Câmera de inspeção e métricas básicas.
+- [x] API lógica para alterar blocos em chunks carregados.
+- [x] Benchmark de reconstrução de somente um chunk após alteração de bloco.
+- [x] Benchmark de reconstrução do chunk alterado e dos vizinhos em uma alteração de fronteira.
+- [x] Benchmark de construção de malhas com 1, 2, 4 e 8 threads, com comparação de aceleração e eficiência.
 
 ## Entrega seguinte — Diagnóstico e validação
 
@@ -21,7 +25,7 @@
 - [x] Gerar executável Windows x64 e publicá-lo como artefato do GitHub Actions.
 - [ ] Validar visualmente no Windows com GPU integrada e dedicada.
 - [x] Adicionar visualização explícita das bordas dos chunks.
-- [ ] Executar o benchmark no hardware de destino e registrar os resultados reais.
+- [ ] Executar os benchmarks no hardware de destino e registrar os resultados reais.
 
 ## Evolução posterior
 

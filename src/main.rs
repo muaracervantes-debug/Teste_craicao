@@ -30,7 +30,7 @@ fn main() {
             Ok(value) => value,
             Err(error) => {
                 eprintln!("[benchmark] {error}");
-                return;
+                std::process::exit(2);
             }
         };
 

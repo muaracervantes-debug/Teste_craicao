@@ -34,11 +34,7 @@ pub(super) fn run_partial_update(repeats: usize) {
 
 pub(super) fn run_boundary_update(repeats: usize) {
     let size = UPDATE_CONFIG.chunk_size;
-    let position = block_position(
-        CENTER_CHUNK,
-        size,
-        [size - 1, size / 2, size / 2],
-    );
+    let position = block_position(CENTER_CHUNK, size, [size - 1, size / 2, size / 2]);
 
     // Reproduz a política atual do protótipo: remalhar o chunk alterado
     // e cada um dos seis vizinhos ortogonais que estiver carregado.
@@ -52,11 +48,7 @@ pub(super) fn run_boundary_update(repeats: usize) {
     ];
     let mut chunks_to_rebuild = vec![CENTER_CHUNK];
     chunks_to_rebuild.extend(offsets.map(|(x, y, z)| {
-        ChunkCoord::new(
-            CENTER_CHUNK.x + x,
-            CENTER_CHUNK.y + y,
-            CENTER_CHUNK.z + z,
-        )
+        ChunkCoord::new(CENTER_CHUNK.x + x, CENTER_CHUNK.y + y, CENTER_CHUNK.z + z)
     }));
 
     run_scenario(

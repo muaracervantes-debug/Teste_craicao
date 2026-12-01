@@ -124,12 +124,11 @@ impl ChunkWorkerPool {
                             }
                         }
                         WorkerTask::Save { store, chunk } => {
+                            let coord = chunk.coord();
                             if let Err(error) = store.save_chunk(&chunk) {
-                                eprintln!(
-                                    "Falha ao persistir chunk {:?}: {error}",
-                                    chunk.coord()
-                                );
+                                eprintln!("Falha ao persistir chunk {coord:?}: {error}");
                             }
+                            store.finish_pending_save(coord);
                         }
                     }
                 }
@@ -207,6 +206,7 @@ impl ChunkWorkerPool {
             return Err(chunk);
         }
 
+        store.begin_pending_save(chunk.coord());
         state.jobs.push_back(WorkerTask::Save { store, chunk });
         self.shared.ready.notify_one();
         Ok(())

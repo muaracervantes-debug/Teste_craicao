@@ -439,8 +439,8 @@ mod border_tests {
         };
         let vertices = build_chunk_border_vertices(config);
 
-        // 16 arestas verticais + 24 horizontais, dois vértices por aresta.
-        assert_eq!(vertices.len(), 80);
+        // 16 arestas verticais + 32 horizontais, dois vértices por aresta.
+        assert_eq!(vertices.len(), 96);
         assert!(vertices.iter().any(|vertex| vertex.position[1] == 12.0));
         assert!(vertices.iter().any(|vertex| vertex.position[0] == -4.0));
         assert!(vertices.iter().any(|vertex| vertex.position[0] == 8.0));

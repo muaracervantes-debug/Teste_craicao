@@ -1,7 +1,7 @@
 use glam::{Mat4, Vec3, camera::rh};
 use winit::keyboard::KeyCode;
 
-use crate::app::InputState;
+use crate::{app::InputState, world::ChunkCoord};
 
 /// Câmera orbital de inspeção. Não representa um personagem ou entidade do jogo.
 #[derive(Debug)]
@@ -57,6 +57,13 @@ impl OrbitCamera {
         if input.is_down(KeyCode::KeyE) {
             self.yaw += rotation_speed;
         }
+    }
+
+    /// Retorna o chunk horizontal que contém o alvo atual da câmera.
+    pub fn target_chunk(&self, chunk_size: i32) -> ChunkCoord {
+        let x = self.target.x.floor() as i32;
+        let z = self.target.z.floor() as i32;
+        ChunkCoord::new(x.div_euclid(chunk_size), 0, z.div_euclid(chunk_size))
     }
 
     pub fn zoom(&mut self, scroll_amount: f32) {

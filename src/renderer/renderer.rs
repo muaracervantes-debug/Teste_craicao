@@ -15,6 +15,8 @@ struct GpuChunk {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
     index_count: u32,
+    vertex_bytes: usize,
+    index_bytes: usize,
 }
 
 #[repr(C)]
@@ -206,6 +208,7 @@ impl Renderer {
     }
 
     pub fn upload_chunk(&mut self, device: &wgpu::Device, coord: ChunkCoord, mesh: &ChunkMesh) {
+        self.remove_chunk(coord);
         if mesh.is_empty() {
             return;
         }
@@ -222,23 +225,41 @@ impl Renderer {
             usage: wgpu::BufferUsages::INDEX,
         });
 
+        let vertex_bytes = mesh.vertices.len() * size_of::<Vertex>();
+        let index_bytes = mesh.indices.len() * size_of::<u32>();
         self.triangle_count += mesh.triangle_count();
-        self.gpu_memory_bytes +=
-            mesh.vertices.len() * size_of::<Vertex>() + mesh.indices.len() * size_of::<u32>();
+        self.gpu_memory_bytes += vertex_bytes + index_bytes;
         self.chunks.insert(
             coord,
             GpuChunk {
                 vertex_buffer,
                 index_buffer,
                 index_count: mesh.indices.len() as u32,
+                vertex_bytes,
+                index_bytes,
             },
         );
     }
 
+    /// Remove os buffers de um chunk e atualiza as estimativas de GPU.
+    pub fn remove_chunk(&mut self, coord: ChunkCoord) {
+        if let Some(chunk) = self.chunks.remove(&coord) {
+            self.triangle_count = self.triangle_count.saturating_sub(chunk.index_count as usize / 3);
+            self.gpu_memory_bytes = self
+                .gpu_memory_bytes
+                .saturating_sub(chunk.vertex_bytes + chunk.index_bytes);
+        }
+    }
+
     /// Gera e envia uma grade 3D única para delimitar os volumes dos chunks.
     /// Toda a grade usa um único buffer e uma única chamada de desenho.
-    pub fn set_chunk_borders(&mut self, device: &wgpu::Device, config: WorldConfig) {
-        let vertices = build_chunk_border_vertices(config);
+    pub fn set_chunk_borders(
+        &mut self,
+        device: &wgpu::Device,
+        config: WorldConfig,
+        center: ChunkCoord,
+    ) {
+        let vertices = build_chunk_border_vertices(config, center);
         self.border_vertex_count = vertices.len() as u32;
         self.border_memory_bytes = std::mem::size_of_val(vertices.as_slice());
 
@@ -374,15 +395,15 @@ impl Renderer {
     }
 }
 
-fn build_chunk_border_vertices(config: WorldConfig) -> Vec<Vertex> {
+fn build_chunk_border_vertices(config: WorldConfig, center: ChunkCoord) -> Vec<Vertex> {
     let chunk_size = config.chunk_size;
     let side_chunks = config.chunk_radius * 2 + 1;
     let vertical_chunks = config.vertical_chunk_count() as i32;
 
-    let min_x = -config.chunk_radius * chunk_size;
-    let max_x = (config.chunk_radius + 1) * chunk_size;
-    let min_z = min_x;
-    let max_z = max_x;
+    let min_x = (center.x - config.chunk_radius) * chunk_size;
+    let max_x = (center.x + config.chunk_radius + 1) * chunk_size;
+    let min_z = (center.z - config.chunk_radius) * chunk_size;
+    let max_z = (center.z + config.chunk_radius + 1) * chunk_size;
     let max_y = vertical_chunks * chunk_size;
     let color = [1.0, 0.72, 0.16];
     let mut vertices = Vec::new();
@@ -423,7 +444,7 @@ mod border_tests {
 
     #[test]
     fn default_world_border_grid_has_expected_vertex_count() {
-        let vertices = build_chunk_border_vertices(WorldConfig::default());
+        let vertices = build_chunk_border_vertices(WorldConfig::default(), ChunkCoord::new(0, 0, 0));
 
         // 100 arestas verticais + 40 horizontais, dois vértices por aresta.
         assert_eq!(vertices.len(), 280);
@@ -437,7 +458,7 @@ mod border_tests {
             layer_height: 9,
             chunk_radius: 1,
         };
-        let vertices = build_chunk_border_vertices(config);
+        let vertices = build_chunk_border_vertices(config, ChunkCoord::new(0, 0, 0));
 
         // 16 arestas verticais + 32 horizontais, dois vértices por aresta.
         assert_eq!(vertices.len(), 96);

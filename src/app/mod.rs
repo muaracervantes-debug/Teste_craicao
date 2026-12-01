@@ -3,6 +3,7 @@ mod input;
 pub use input::InputState;
 
 use std::{
+    collections::HashSet,
     error::Error,
     sync::Arc,
     time::{Duration, Instant},
@@ -23,7 +24,10 @@ use crate::{
     logging,
     mesh::{ChunkMesh, MeshingMode},
     renderer::{MenuTarget, MenuVisual, OrbitCamera, Renderer, menu_hit_test},
-    world::{MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig, generate_world_with_mode},
+    world::{
+        ChunkCoord, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig,
+        generate_world_around,
+    },
 };
 
 const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -170,6 +174,10 @@ struct State {
     terrain_mode: TerrainMode,
     terrain_seed: u32,
     mesh_mode: MeshingMode,
+    streamer: ChunkWorkerPool,
+    stream_center: ChunkCoord,
+    pending_chunks: HashSet<ChunkCoord>,
+    stream_generation: u64,
     menu: Option<WorldSettingsMenu>,
     cursor_position: PhysicalPosition<f64>,
 }
@@ -270,8 +278,10 @@ impl State {
             "Gerando mundo: raio {}, chunk {} e altura {}.",
             config.chunk_radius, config.chunk_size, config.layer_height
         ));
+        let camera = OrbitCamera::default();
+        let stream_center = camera.target_chunk(config.chunk_size);
         let generation_started = Instant::now();
-        let world = generate_world_with_mode(config, terrain_mode, terrain_seed);
+        let world = generate_world_around(config, stream_center, terrain_mode, terrain_seed);
         let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
         logging::info(format!(
@@ -296,7 +306,7 @@ impl State {
         let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
         let world_cpu_bytes = world.memory_bytes();
         let borders_started = Instant::now();
-        renderer.set_chunk_borders(&device, config);
+        renderer.set_chunk_borders(&device, config, stream_center);
         let borders_time = borders_started.elapsed();
         logging::info(format!(
             "Grade de bordas dos chunks criada em {:.3} ms.",
@@ -318,6 +328,12 @@ impl State {
             .and_then(|pid| system.process(pid).map(|process| process.memory()))
             .unwrap_or_default();
 
+        let streamer = ChunkWorkerPool::new_default();
+        logging::info(format!(
+            "Pool de geração de chunks: {} workers.",
+            streamer.worker_count()
+        ));
+
         let mut state = Self {
             instance,
             window,
@@ -327,7 +343,7 @@ impl State {
             queue,
             renderer,
             world,
-            camera: OrbitCamera::default(),
+            camera,
             input: InputState::default(),
             size,
             last_frame: Instant::now(),
@@ -347,6 +363,10 @@ impl State {
             terrain_mode,
             terrain_seed,
             mesh_mode,
+            streamer,
+            stream_center,
+            pending_chunks: HashSet::new(),
+            stream_generation: 0,
             menu: None,
             cursor_position: PhysicalPosition::new(0.0, 0.0),
         };
@@ -486,6 +506,13 @@ impl State {
                 self.renderer.chunk_count(),
                 self.renderer.triangle_count(),
             ),
+            format!(
+                "STREAM CENTER {},{} | PENDING {} | WORKERS {}",
+                self.stream_center.x,
+                self.stream_center.z,
+                self.pending_chunks.len(),
+                self.streamer.worker_count(),
+            ),
         ];
 
         if self.menu.is_some() {
@@ -580,13 +607,23 @@ impl State {
             self.mesh_mode.as_str()
         ));
 
+        // Descarta solicitações antigas; resultados atrasados são filtrados pelo número de geração.
+        self.stream_generation = self.stream_generation.wrapping_add(1);
+        self.pending_chunks.clear();
+
         // Libera primeiro os buffers e os dados antigos para reduzir o pico de memória.
         self.renderer.clear_chunks();
         let old_world = std::mem::replace(&mut self.world, World::empty(config));
         drop(old_world);
 
         let generation_started = Instant::now();
-        self.world = generate_world_with_mode(config, self.terrain_mode, self.terrain_seed);
+        self.stream_center = self.camera.target_chunk(config.chunk_size);
+        self.world = generate_world_around(
+            config,
+            self.stream_center,
+            self.terrain_mode,
+            self.terrain_seed,
+        );
         let generation_time = generation_started.elapsed();
 
         let meshing_started = Instant::now();
@@ -608,7 +645,8 @@ impl State {
 
         let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
         let borders_started = Instant::now();
-        self.renderer.set_chunk_borders(&self.device, config);
+        self.renderer
+            .set_chunk_borders(&self.device, config, self.stream_center);
         let borders_time = borders_started.elapsed();
         self.config = config;
 
@@ -635,6 +673,86 @@ impl State {
         self.window.request_redraw();
     }
 
+    fn update_chunk_streaming(&mut self) {
+        let center = self.camera.target_chunk(self.config.chunk_size);
+        if center != self.stream_center {
+            self.stream_center = center;
+            self.renderer
+                .set_chunk_borders(&self.device, self.config, center);
+        }
+
+        let vertical_layers = self.config.vertical_chunk_count() as i32;
+        let mut desired = HashSet::with_capacity(self.config.total_chunk_count() as usize);
+        for y in 0..vertical_layers {
+            for z in center.z - self.config.chunk_radius..=center.z + self.config.chunk_radius {
+                for x in center.x - self.config.chunk_radius..=center.x + self.config.chunk_radius {
+                    desired.insert(ChunkCoord::new(x, y, z));
+                }
+            }
+        }
+
+        let to_unload: Vec<ChunkCoord> = self
+            .world
+            .chunks()
+            .map(|chunk| chunk.coord())
+            .filter(|coord| !desired.contains(coord))
+            .collect();
+        let mut dirty = HashSet::new();
+
+        for coord in to_unload {
+            self.world.remove_chunk(coord);
+            self.renderer.remove_chunk(coord);
+            Self::add_chunk_and_neighbors(coord, &mut dirty);
+        }
+
+        for coord in desired.iter().copied() {
+            if self.world.get_chunk(coord).is_none() && !self.pending_chunks.contains(&coord) {
+                if self.streamer.request(
+                    self.config,
+                    coord,
+                    self.terrain_mode,
+                    self.terrain_seed,
+                    self.stream_generation,
+                ) {
+                    self.pending_chunks.insert(coord);
+                }
+            }
+        }
+
+        while let Some(result) = self.streamer.try_recv() {
+            if result.generation != self.stream_generation {
+                continue;
+            }
+
+            let coord = result.chunk.coord();
+            self.pending_chunks.remove(&coord);
+            if !desired.contains(&coord) {
+                continue;
+            }
+
+            self.world.insert_chunk(result.chunk);
+            Self::add_chunk_and_neighbors(coord, &mut dirty);
+        }
+
+        for coord in dirty {
+            self.renderer.remove_chunk(coord);
+            if let Some(chunk) = self.world.get_chunk(coord) {
+                let mesh = ChunkMesh::build_with_mode(chunk, &self.world, self.mesh_mode);
+                self.renderer.upload_chunk(&self.device, coord, &mesh);
+            }
+        }
+    }
+
+    fn add_chunk_and_neighbors(coord: ChunkCoord, dirty: &mut HashSet<ChunkCoord>) {
+        dirty.insert(coord);
+        dirty.insert(ChunkCoord::new(coord.x - 1, coord.y, coord.z));
+        dirty.insert(ChunkCoord::new(coord.x + 1, coord.y, coord.z));
+        dirty.insert(ChunkCoord::new(coord.x, coord.y - 1, coord.z));
+        dirty.insert(ChunkCoord::new(coord.x, coord.y + 1, coord.z));
+        dirty.insert(ChunkCoord::new(coord.x, coord.y, coord.z - 1));
+        dirty.insert(ChunkCoord::new(coord.x, coord.y, coord.z + 1));
+    }
+
     fn update_and_render(&mut self) {
         let now = Instant::now();
         let delta_seconds = now
@@ -646,6 +764,7 @@ impl State {
 
         if self.menu.is_none() {
             self.camera.update(&self.input, delta_seconds);
+            self.update_chunk_streaming();
         }
         self.refresh_system_metrics(now);
         self.frames_since_title += 1;

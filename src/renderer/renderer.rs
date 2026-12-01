@@ -245,11 +245,13 @@ impl Renderer {
         self.border_buffer = if vertices.is_empty() {
             None
         } else {
-            Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("chunk-world-borders-vertices"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            }))
+            Some(
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("chunk-world-borders-vertices"),
+                    contents: bytemuck::cast_slice(&vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+            )
         };
     }
 
@@ -371,7 +373,6 @@ impl Renderer {
         queue.present(surface_texture);
     }
 }
-
 
 fn build_chunk_border_vertices(config: WorldConfig) -> Vec<Vertex> {
     let chunk_size = config.chunk_size;

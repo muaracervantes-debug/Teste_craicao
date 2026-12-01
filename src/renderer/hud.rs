@@ -401,11 +401,7 @@ fn draw_menu(
         [0.12, 0.15, 0.17, 1.0],
     );
 
-    let labels = [
-        "ALTURA DO TERRENO:",
-        "TAMANHO DO CHUNK:",
-        "RAIO DE CHUNKS:",
-    ];
+    let labels = ["ALTURA DO TERRENO:", "TAMANHO DO CHUNK:", "RAIO DE CHUNKS:"];
     let values = [&menu.layer_height, &menu.chunk_size, &menu.chunk_radius];
 
     for index in 0..3 {

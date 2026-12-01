@@ -5,7 +5,8 @@ Este documento registra as decisões da primeira versão do protótipo. O escopo
 ## Responsabilidades
 
 - `world`: mantém os dados lógicos dos blocos e o registro de chunks carregados.
-- `mesh`: converte os dados de um chunk em vértices e índices.
+- `mesh`: converte os dados de um chunk em vértices e índices, com face culling de referência e Greedy Meshing opcional.
+- `benchmark`: mede geração e construção de malhas na CPU em várias configurações.
 - `renderer`: mantém os recursos da GPU, renderiza uma malha por chunk e desenha a grade de bordas dos chunks.
 - `app`: inicializa janela, superfície gráfica, entrada e ciclo principal.
 - `debug`: expõe métricas simples durante os testes.
@@ -41,7 +42,7 @@ A malha é construída por chunk. Para cada bloco sólido, o mesher testa seus s
 
 A consulta de vizinhos passa pelo gerenciador do mundo, portanto também funciona nas bordas entre chunks. Isso evita que faces internas sejam geradas somente porque a fronteira entre chunks foi atravessada.
 
-A implementação atual usa face culling. Greedy Meshing ainda não foi adicionado; ele será avaliado após validar a versão mais simples.
+A implementação disponibiliza dois algoritmos. O face culling de referência emite uma quad para cada face exposta. O Greedy Meshing percorre máscaras 2D por orientação e camada, unindo células adjacentes em retângulos coplanares. A união acontece somente dentro do chunk atual; consultas de vizinhança continuam sendo globais, então faces voltadas para chunks sólidos são descartadas. O modo é selecionado por `MESH_MODE=greedy`; sem essa variável, o protótipo mantém face culling como padrão até que os benchmarks no hardware de destino justifiquem a troca.
 
 ## Renderização
 
@@ -60,5 +61,9 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 - Sem salvamento em disco.
 - Sem edição de blocos.
 - Sem LOD ou Occlusion Culling.
-- Sem Greedy Meshing.
 - Vértices armazenados em coordenadas de mundo em ponto flutuante; origem flutuante será considerada antes de ampliar o mundo para coordenadas muito distantes.
+
+
+## Benchmark
+
+`cargo run --release -- --benchmark` executa medições de CPU sem inicializar a janela ou a GPU. O programa mede geração do mundo e construção de malhas com os dois algoritmos em várias combinações de tamanho de chunk e raio. O resultado é CSV e usa a mediana de múltiplas execuções. O benchmark não mede upload, rasterização ou FPS; essas medições precisam ser feitas em execução gráfica.

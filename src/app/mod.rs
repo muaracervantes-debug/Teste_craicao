@@ -21,7 +21,7 @@ use winit::{
 use crate::{
     debug::window_title,
     logging,
-    mesh::ChunkMesh,
+    mesh::{ChunkMesh, MeshingMode},
     renderer::{MenuTarget, MenuVisual, OrbitCamera, Renderer, menu_hit_test},
     world::{MAX_CHUNK_RADIUS, World, WorldConfig, generate_world},
 };
@@ -167,6 +167,7 @@ struct State {
     total_memory_bytes: u64,
     process_memory_bytes: u64,
     config: WorldConfig,
+    mesh_mode: MeshingMode,
     menu: Option<WorldSettingsMenu>,
     cursor_position: PhysicalPosition<f64>,
 }
@@ -248,6 +249,8 @@ impl State {
             chunk_radius,
             ..WorldConfig::default()
         };
+        let mesh_mode = MeshingMode::from_env();
+        logging::info(format!("Algoritmo de malha selecionado: {}.", mesh_mode.as_str()));
         logging::info(format!(
             "Gerando mundo: raio {}, chunk {} e altura {}.",
             config.chunk_radius, config.chunk_size, config.layer_height
@@ -267,7 +270,7 @@ impl State {
         let mut mesh_cpu_bytes = 0usize;
         let mut upload_time = Duration::ZERO;
         for chunk in world.chunks() {
-            let mesh = ChunkMesh::build(chunk, &world);
+            let mesh = ChunkMesh::build_with_mode(chunk, &world, mesh_mode);
             generated_triangles += mesh.triangle_count();
             mesh_cpu_bytes += mesh.vertices.len() * std::mem::size_of::<crate::mesh::Vertex>()
                 + mesh.indices.len() * std::mem::size_of::<u32>();
@@ -326,6 +329,7 @@ impl State {
             total_memory_bytes,
             process_memory_bytes,
             config,
+            mesh_mode,
             menu: None,
             cursor_position: PhysicalPosition::new(0.0, 0.0),
         };
@@ -552,8 +556,8 @@ impl State {
         }
 
         logging::info(format!(
-            "Reconstruindo mundo: raio {}, chunk {}, altura {}.",
-            config.chunk_radius, config.chunk_size, config.layer_height
+            "Reconstruindo mundo: raio {}, chunk {}, altura {}, malha {}.",
+            config.chunk_radius, config.chunk_size, config.layer_height, self.mesh_mode.as_str()
         ));
 
         // Libera primeiro os buffers e os dados antigos para reduzir o pico de memória.
@@ -571,7 +575,7 @@ impl State {
         let mut upload_time = Duration::ZERO;
 
         for chunk in self.world.chunks() {
-            let mesh = ChunkMesh::build(chunk, &self.world);
+            let mesh = ChunkMesh::build_with_mode(chunk, &self.world, self.mesh_mode);
             triangles += mesh.triangle_count();
             mesh_cpu_bytes += mesh.vertices.len() * std::mem::size_of::<crate::mesh::Vertex>()
                 + mesh.indices.len() * std::mem::size_of::<u32>();

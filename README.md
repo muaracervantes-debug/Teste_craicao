@@ -1,6 +1,6 @@
 # Teste_craicao — protótipo de mundo em chunks
 
-Protótipo técnico independente para validar o sistema de mundo do jogo de sobrevivência e construção. A primeira versão renderiza um terreno plano dividido em chunks, sem jogador, inimigos, construções ou mecânicas de gameplay.
+Protótipo técnico independente para validar geração, armazenamento, malhagem e renderização de um mundo 3D dividido em chunks. Ainda não contém jogador, inimigos ou mecânicas de gameplay.
 
 ## Tecnologias
 
@@ -21,33 +21,54 @@ cargo run --release
 Executar os testes:
 
 ```bash
-cargo test
+cargo test --all-targets
 ```
 
-### Diagnóstico e comparação de tamanhos
+## Configurações de execução
 
-Ao iniciar, o programa imprime no terminal o tempo de geração do mundo, construção das malhas e upload dos buffers, além de estimativas de memória para blocos, malhas em CPU e buffers de geometria na GPU.
-
-O tamanho da região pode ser alterado pela variável de ambiente `CHUNK_RADIUS`. O valor padrão é 4 (9 × 9 chunks). Por exemplo, no PowerShell:
+O raio inicial da região pode ser definido por `CHUNK_RADIUS`. O padrão é 4 (9 × 9 chunks). No PowerShell:
 
 ```powershell
 $env:CHUNK_RADIUS = "8"
 cargo run --release
 ```
 
-Isso gera uma região de 17 × 17 chunks. O valor aceito é limitado entre 0 e 32. Para comparar resultados, mantenha a mesma configuração de hardware e execute cada tamanho mais de uma vez.
+O menu de configuração abre com **Esc**. Ele permite alterar a espessura vertical do terreno, o tamanho dos chunks e o raio horizontal; **Enter** aplica as alterações e **Esc** retoma a inspeção.
 
-Verificar a formatação:
+O algoritmo de malha padrão é o face culling tradicional. Para testar Greedy Meshing na janela:
 
-```bash
-cargo fmt --all -- --check
+```powershell
+$env:MESH_MODE = "greedy"
+cargo run --release
 ```
+
+Para voltar ao algoritmo de referência:
+
+```powershell
+Remove-Item Env:MESH_MODE -ErrorAction SilentlyContinue
+cargo run --release
+```
+
+## Benchmark de CPU
+
+O benchmark roda sem abrir janela ou inicializar a GPU. Ele compara geração do mundo, tempo de construção das malhas, quantidade de vértices/triângulos e memória estimada da geometria entre face culling e Greedy Meshing, em diferentes tamanhos de chunk e regiões.
+
+```powershell
+cargo run --release -- --benchmark
+```
+
+Por padrão, são feitas três repetições e o resultado usa a mediana. Para aumentar a quantidade de repetições:
+
+```powershell
+$env:BENCHMARK_REPEATS = "5"
+cargo run --release -- --benchmark
+```
+
+A saída é CSV. O benchmark mede somente as etapas de CPU; não mede upload de buffers, tempo de GPU ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
 
 ## O que aparece na janela
 
-O protótipo gera uma região de **9 × 9 chunks (81 chunks)**. Cada chunk mede **16 × 16 × 16 blocos** e contém uma única camada horizontal de blocos de terreno em Y = 0. A superfície total possui 144 × 144 posições de bloco.
-
-A janela mostra a região em perspectiva 3D. O título exibe FPS, tempo de quadro, quantidade de chunks enviados à GPU e quantidade de triângulos.
+A configuração inicial gera 81 chunks (9 × 9), com 16 × 16 × 16 posições cada. O terreno inicial tem uma camada sólida. As bordas dos chunks são mostradas como uma grade 3D amarela, inclusive nas divisões de camadas verticais quando a altura do terreno exige mais de um chunk em Y.
 
 ### Controles da câmera de inspeção
 
@@ -57,27 +78,24 @@ A janela mostra a região em perspectiva 3D. O título exibe FPS, tempo de quadr
 | Q / E | Girar a câmera |
 | Scroll do mouse | Aproximar ou afastar |
 | Shift | Aumentar a velocidade de deslocamento |
-| Esc | Fechar |
+| Esc | Abrir/fechar o menu de configuração e pausar/retomar |
 
 Não existe personagem no mundo: os controles movem somente a câmera de inspeção.
 
 ## Arquitetura
 
-- `src/world`: coordenadas, blocos, chunks, gerenciador do mundo e geração plana.
-- `src/mesh`: construção de malhas e definição dos vértices.
-- `src/renderer`: câmera, pipeline wgpu e buffers por chunk.
+- `src/world`: coordenadas, blocos, chunks, gerenciador do mundo e geração.
+- `src/mesh`: face culling, Greedy Meshing e definição dos vértices.
+- `src/renderer`: câmera, pipelines wgpu e buffers por chunk.
 - `src/app`: inicialização, janela, entrada e ciclo principal.
-- `src/debug`: métricas apresentadas no título da janela.
-- `src/shaders`: shader WGSL do terreno.
-- `docs/ARCHITECTURE.md`: decisões técnicas da implementação.
-- `docs/ROADMAP.md`: próximas etapas.
+- `src/benchmark.rs`: benchmark reproduzível das etapas de CPU.
+- `src/debug`: métricas apresentadas na janela.
+- `src/shaders`: shaders WGSL do terreno e da interface.
 
-Cada chunk armazena seus blocos em memória contígua. A malha é combinada por chunk e descarta faces que encostam em blocos sólidos, consultando também os chunks vizinhos. Todos os chunks compartilham o mesmo pipeline e shader.
+Cada chunk armazena seus blocos em memória contígua. A geometria é construída individualmente por chunk e consulta os vizinhos globais para ocultar faces internas, inclusive nas fronteiras entre chunks. O Greedy Meshing une retângulos coplanares dentro de cada chunk; ele não une geometria entre chunks diferentes.
 
-## Escopo atual e próximos passos
+## Limitações atuais
 
-A região é estática nesta entrega. Ainda não há streaming, persistência, edição de blocos, visualização das bordas dos chunks, Greedy Meshing, LOD ou geração procedural de relevo. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
+A região ainda é gerada integralmente e permanece estática durante a execução. Ainda não há streaming, descarregamento dinâmico, persistência em disco, edição de blocos, relevo procedural, reconstrução seletiva ou LOD. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
 
-Em cada execução do workflow do GitHub Actions é publicado o executável Windows x64 como artefato `teste-craicao-windows-x64`, disponível por 14 dias na página da execução.
-
-Consulte `docs/ROADMAP.md` para acompanhar a evolução.
+O GitHub Actions valida formatação, testes, compilação e build Release para Windows x64.

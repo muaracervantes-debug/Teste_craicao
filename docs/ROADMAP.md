@@ -21,11 +21,11 @@
 - [x] Gerar executável Windows x64 e publicá-lo como artefato do GitHub Actions.
 - [ ] Validar visualmente no Windows com GPU integrada e dedicada.
 - [x] Adicionar visualização explícita das bordas dos chunks.
-- [ ] Comparar resultados de benchmark em diferentes áreas e registrar os dados.
+- [ ] Executar o benchmark no hardware de destino e registrar os resultados reais.
 
 ## Evolução posterior
 
-- [ ] Avaliar Greedy Meshing com os dados de benchmark.
+- [x] Implementar Greedy Meshing experimental e testes de equivalência estrutural.
 - [ ] Gerenciamento de chunks em regiões maiores.
 - [ ] Carregamento e descarregamento dinâmico.
 - [ ] Geração em workers com fila de resultados.

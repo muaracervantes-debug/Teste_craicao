@@ -207,23 +207,37 @@ impl Renderer {
         }
     }
 
-    pub fn upload_chunk(&mut self, device: &wgpu::Device, coord: ChunkCoord, mesh: &ChunkMesh) {
+    pub fn upload_chunk(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        coord: ChunkCoord,
+        mesh: &ChunkMesh,
+    ) {
         self.remove_chunk(coord);
         if mesh.is_empty() {
             return;
         }
 
-        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let vertex_contents = bytemuck::cast_slice(&mesh.vertices);
+        let index_contents = bytemuck::cast_slice(&mesh.indices);
+
+        let vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("chunk-terrain-vertices"),
-            contents: bytemuck::cast_slice(&mesh.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            size: vertex_contents.len() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("chunk-terrain-indices"),
+            size: index_contents.len() as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
 
-        let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("chunk-terrain-indices"),
-            contents: bytemuck::cast_slice(&mesh.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        // Os writes ficam enfileirados e são submetidos antes do próximo draw.
+        queue.write_buffer(&vertex_buffer, 0, vertex_contents);
+        queue.write_buffer(&index_buffer, 0, index_contents);
 
         let vertex_bytes = mesh.vertices.len() * size_of::<Vertex>();
         let index_bytes = mesh.indices.len() * size_of::<u32>();

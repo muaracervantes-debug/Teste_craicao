@@ -374,7 +374,6 @@ impl Renderer {
     }
 }
 
-
 fn build_chunk_border_vertices(config: WorldConfig) -> Vec<Vertex> {
     let chunk_size = config.chunk_size;
     let side_chunks = config.chunk_radius * 2 + 1;

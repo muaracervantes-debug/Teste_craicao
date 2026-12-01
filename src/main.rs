@@ -17,6 +17,7 @@ fn main() {
                 | "--benchmark-partial-update"
                 | "--benchmark-boundary-update"
                 | "--benchmark-parallel"
+                | "--benchmark-gpu"
                 | "--benchmark-all"
         )
     });
@@ -33,6 +34,7 @@ fn main() {
             "--benchmark-partial-update" => benchmark::run_partial_update(repeats),
             "--benchmark-boundary-update" => benchmark::run_boundary_update(repeats),
             "--benchmark-parallel" => benchmark::run_parallel(repeats),
+            "--benchmark-gpu" => benchmark::run_gpu(repeats),
             "--benchmark-all" => benchmark::run_all(repeats),
             _ => unreachable!("Modo de benchmark filtrado anteriormente."),
         }

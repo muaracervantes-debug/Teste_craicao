@@ -294,12 +294,7 @@ mod tests {
             layer_height: 8,
             chunk_radius: 0,
         };
-        let store = ChunkStore::new(
-            test_directory(),
-            config,
-            super::super::TerrainMode::Flat,
-            0,
-        );
+        let store = ChunkStore::new(test_directory(), config, super::super::TerrainMode::Flat, 0);
 
         assert!(
             store

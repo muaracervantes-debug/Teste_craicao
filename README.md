@@ -126,7 +126,7 @@ O teste usa uma região de 17 × 17 chunks (289 chunks), compara face culling e 
 Para medir também a etapa gráfica da atualização, incluindo alocação dos buffers e transferência dos dados para a GPU:
 
 ```powershell
-cargo run --release -- --benchmark-gpu
+cargo run --release -- --benchmark-gpu --repeats 20
 ```
 
 Esse benchmark não abre janela: cria uma instância wgpu sem superfície, seleciona um adaptador e cria um dispositivo gráfico. Para os cenários de atualização parcial e de fronteira, ele compara Face Culling e Greedy Meshing e registra separadamente:

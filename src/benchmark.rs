@@ -71,12 +71,16 @@ fn measure_mesh(world: &World, mode: MeshingMode) -> (Duration, MeshTotals) {
 
 pub(super) fn median(mut samples: Vec<Duration>) -> Duration {
     samples.sort_unstable();
-    samples[samples.len() / 2]
+    let middle = samples.len() / 2;
+    if samples.len() % 2 == 0 {
+        (samples[middle - 1] + samples[middle]) / 2
+    } else {
+        samples[middle]
+    }
 }
 
 /// Executa o benchmark original de geração e construção completa de malhas.
 pub fn run(repeats: usize) {
-    let repeats = repeats.clamp(1, 20);
     let configurations = [
         WorldConfig {
             chunk_size: 8,
@@ -111,7 +115,7 @@ pub fn run(repeats: usize) {
         }
     };
     let mut csv_file = BufWriter::new(file);
-    let header = "chunk_size,layer_height,radius,chunks,mode,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes";
+    let header = "chunk_size,layer_height,radius,chunks,mode,repeats,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes";
     println!("{header}");
     if let Err(error) = writeln!(csv_file, "{header}") {
         eprintln!("[benchmark] erro ao escrever o cabeçalho do CSV: {error}");
@@ -186,11 +190,12 @@ pub fn run(repeats: usize) {
         let greedy_ms = median(greedy_samples).as_secs_f64() * 1000.0;
 
         let face_row = format!(
-            "{},{},{},{},face_culling,{:.3},{:.3},{},{},{}",
+            "{},{},{},{},face_culling,{},{:.3},{:.3},{},{},{}",
             config.chunk_size,
             config.layer_height,
             config.chunk_radius,
             chunk_count,
+            repeats,
             generation_ms,
             face_ms,
             face_totals.vertices,
@@ -198,11 +203,12 @@ pub fn run(repeats: usize) {
             face_totals.geometry_bytes
         );
         let greedy_row = format!(
-            "{},{},{},{},greedy,{:.3},{:.3},{},{},{}",
+            "{},{},{},{},greedy,{},{:.3},{:.3},{},{},{}",
             config.chunk_size,
             config.layer_height,
             config.chunk_radius,
             chunk_count,
+            repeats,
             generation_ms,
             greedy_ms,
             greedy_totals.vertices,
@@ -237,23 +243,22 @@ pub fn run(repeats: usize) {
 }
 
 pub fn run_partial_update(repeats: usize) {
-    updates::run_partial_update(repeats.clamp(1, 20));
+    updates::run_partial_update(repeats);
 }
 
 pub fn run_boundary_update(repeats: usize) {
-    updates::run_boundary_update(repeats.clamp(1, 20));
+    updates::run_boundary_update(repeats);
 }
 
 pub fn run_parallel(repeats: usize) {
-    parallel::run(repeats.clamp(1, 20));
+    parallel::run(repeats);
 }
 
 pub fn run_gpu(repeats: usize) {
-    gpu::run(repeats.clamp(1, 20));
+    gpu::run(repeats);
 }
 
 pub fn run_all(repeats: usize) {
-    let repeats = repeats.clamp(1, 20);
     run(repeats);
     run_partial_update(repeats);
     run_boundary_update(repeats);

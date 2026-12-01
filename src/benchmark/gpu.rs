@@ -260,17 +260,7 @@ fn run_one_iteration(
     changed_position: BlockPos,
     chunks_to_rebuild: &[ChunkCoord],
     mode: MeshingMode,
-) -> Result<
-    (
-        Duration,
-        Duration,
-        Duration,
-        Duration,
-        MeshTotals,
-        usize,
-    ),
-    String,
-> {
+) -> Result<(Duration, Duration, Duration, Duration, MeshTotals, usize), String> {
     // A alteração lógica fica fora do intervalo medido para isolar a reconstrução.
     if !world.set_block(changed_position, BlockId::Air) {
         return Err(format!(

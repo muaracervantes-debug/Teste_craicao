@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use sysinfo::{ProcessesToUpdate, System};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -26,6 +27,7 @@ use crate::{
 };
 
 const INITIAL_CHUNK_RADIUS: i32 = 4;
+const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 struct State {
     instance: wgpu::Instance,
@@ -41,8 +43,18 @@ struct State {
     size: PhysicalSize<u32>,
     last_frame: Instant,
     last_title_update: Instant,
+    last_metrics_update: Instant,
     frames_since_title: u32,
     last_frame_ms: f32,
+    fps: f32,
+    adapter_name: String,
+    system: System,
+    process_id: Option<sysinfo::Pid>,
+    cpu_usage: f32,
+    used_memory_bytes: u64,
+    total_memory_bytes: u64,
+    process_memory_bytes: u64,
+    paused: bool,
 }
 
 impl State {
@@ -79,6 +91,7 @@ impl State {
             })
             .await?;
         let adapter_info = adapter.get_info();
+        let adapter_name = adapter_info.name.clone();
         logging::info(format!(
             "Adaptador gráfico selecionado: {} ({:?}, {:?})",
             adapter_info.name, adapter_info.backend, adapter_info.device_type
@@ -144,6 +157,21 @@ impl State {
         let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
         let world_cpu_bytes = world.memory_bytes();
 
+        logging::info("Inicializando coleta de métricas do sistema.");
+        let mut system = System::new();
+        system.refresh_cpu_usage();
+        system.refresh_memory();
+        let process_id = sysinfo::get_current_pid().ok();
+        if let Some(pid) = process_id {
+            system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        }
+        let cpu_usage = system.global_cpu_usage();
+        let used_memory_bytes = system.used_memory();
+        let total_memory_bytes = system.total_memory();
+        let process_memory_bytes = process_id
+            .and_then(|pid| system.process(pid).map(|process| process.memory()))
+            .unwrap_or_default();
+
         let mut state = Self {
             instance,
             window,
@@ -158,8 +186,18 @@ impl State {
             size,
             last_frame: Instant::now(),
             last_title_update: Instant::now(),
+            last_metrics_update: Instant::now(),
             frames_since_title: 0,
             last_frame_ms: 0.0,
+            fps: 0.0,
+            adapter_name,
+            system,
+            process_id,
+            cpu_usage,
+            used_memory_bytes,
+            total_memory_bytes,
+            process_memory_bytes,
+            paused: false,
         };
 
         logging::info("Configurando superfície de renderização.");
@@ -238,12 +276,72 @@ impl State {
     }
 
     fn zoom_from_scroll(&mut self, delta: MouseScrollDelta) {
+        if self.paused {
+            return;
+        }
+
         let amount = match delta {
             MouseScrollDelta::LineDelta(_, vertical) => vertical,
             MouseScrollDelta::PixelDelta(position) => (position.y as f32) / 50.0,
         };
 
         self.camera.zoom(amount);
+    }
+
+    fn refresh_system_metrics(&mut self, now: Instant) {
+        if now.duration_since(self.last_metrics_update) < METRICS_REFRESH_INTERVAL {
+            return;
+        }
+
+        self.system.refresh_cpu_usage();
+        self.system.refresh_memory();
+        if let Some(pid) = self.process_id {
+            self.system
+                .refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+            self.process_memory_bytes = self
+                .system
+                .process(pid)
+                .map(|process| process.memory())
+                .unwrap_or_default();
+        }
+
+        self.cpu_usage = self.system.global_cpu_usage();
+        self.used_memory_bytes = self.system.used_memory();
+        self.total_memory_bytes = self.system.total_memory();
+        self.last_metrics_update = now;
+    }
+
+    fn hud_lines(&self) -> Vec<String> {
+        let gib = 1024.0_f64.powi(3);
+        let mib = 1024.0_f64.powi(2);
+        let adapter_name: String = self.adapter_name.chars().take(25).collect();
+
+        let mut lines = vec![
+            format!(
+                "FPS {:5.1} | FRAME {:5.2} MS | CPU {:4.1}% | RAM SYS {:.1}/{:.1} GIB | APP {:.1} MIB",
+                self.fps,
+                self.last_frame_ms,
+                self.cpu_usage,
+                self.used_memory_bytes as f64 / gib,
+                self.total_memory_bytes as f64 / gib,
+                self.process_memory_bytes as f64 / mib,
+            ),
+            format!(
+                "GPU {} | GPU UTIL N/A | GPU MESH {:.1} MIB EST | WORLD {:.1} MIB EST | CHUNKS {} | DRAWS {} | TRIANGLES {}",
+                adapter_name,
+                self.renderer.gpu_memory_bytes() as f64 / mib,
+                self.world.memory_bytes() as f64 / mib,
+                self.world.chunk_count(),
+                self.renderer.chunk_count(),
+                self.renderer.triangle_count(),
+            ),
+        ];
+
+        if self.paused {
+            lines.push("PAUSED - PRESS ESC TO RESUME".to_owned());
+        }
+
+        lines
     }
 
     fn update_and_render(&mut self) {
@@ -255,7 +353,10 @@ impl State {
         self.last_frame = now;
         self.last_frame_ms = delta_seconds * 1_000.0;
 
-        self.camera.update(&self.input, delta_seconds);
+        if !self.paused {
+            self.camera.update(&self.input, delta_seconds);
+        }
+        self.refresh_system_metrics(now);
         self.frames_since_title += 1;
 
         if now.duration_since(self.last_title_update) >= Duration::from_millis(500) {
@@ -263,8 +364,8 @@ impl State {
                 .duration_since(self.last_title_update)
                 .as_secs_f32()
                 .max(0.001);
-            let fps = self.frames_since_title as f32 / elapsed;
-            self.update_window_title(fps);
+            self.fps = self.frames_since_title as f32 / elapsed;
+            self.update_window_title(self.fps);
             self.frames_since_title = 0;
             self.last_title_update = now;
         }
@@ -315,6 +416,7 @@ impl State {
         let view_projection = self
             .camera
             .view_projection(self.size.width, self.size.height);
+        let hud_lines = self.hud_lines();
 
         self.renderer.draw(
             &self.device,
@@ -323,6 +425,8 @@ impl State {
             surface_texture,
             &self.window,
             view_projection,
+            &hud_lines,
+            self.window.scale_factor() as f32,
         );
     }
 }
@@ -343,7 +447,7 @@ impl ApplicationHandler for App {
             event_loop
                 .create_window(
                     Window::default_attributes()
-                        .with_title("Teste_craicao — mundo em chunks")
+                        .with_title("Teste_craicao - mundo em chunks")
                         .with_inner_size(PhysicalSize::new(1440, 900)),
                 )
                 .expect("Não foi possível criar a janela."),
@@ -390,11 +494,19 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let pressed = event.state == ElementState::Pressed;
-                    state.input.set_key(code, pressed);
 
-                    if code == KeyCode::Escape && pressed {
-                        logging::info("Tecla Escape pressionada; encerrando aplicação.");
-                        event_loop.exit();
+                    if code == KeyCode::Escape && pressed && !event.repeat {
+                        state.paused = !state.paused;
+                        state.input.clear();
+                        state.last_frame = Instant::now();
+                        logging::info(if state.paused {
+                            "Simulação pausada pela tecla Escape."
+                        } else {
+                            "Simulação retomada pela tecla Escape."
+                        });
+                        state.window.request_redraw();
+                    } else if !state.paused && code != KeyCode::Escape {
+                        state.input.set_key(code, pressed);
                     }
                 }
             }

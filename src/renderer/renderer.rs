@@ -5,6 +5,7 @@ use glam::Mat4;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
+use super::hud::HudOverlay;
 use crate::{
     mesh::{ChunkMesh, Vertex},
     world::ChunkCoord,
@@ -61,6 +62,7 @@ pub struct Renderer {
     chunks: HashMap<ChunkCoord, GpuChunk>,
     triangle_count: usize,
     gpu_memory_bytes: usize,
+    hud: HudOverlay,
 }
 
 impl Renderer {
@@ -155,6 +157,7 @@ impl Renderer {
             chunks: HashMap::new(),
             triangle_count: 0,
             gpu_memory_bytes: 0,
+            hud: HudOverlay::new(device, surface_format),
         }
     }
 
@@ -208,14 +211,17 @@ impl Renderer {
         self.gpu_memory_bytes
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target_view: &wgpu::TextureView,
         surface_texture: wgpu::SurfaceTexture,
         window: &Window,
         view_projection: Mat4,
+        hud_lines: &[String],
+        scale_factor: f32,
     ) {
         let camera_uniform = CameraUniform {
             view_projection: view_projection.to_cols_array_2d(),
@@ -266,6 +272,18 @@ impl Renderer {
                 render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
             }
         }
+
+        let window_size = window.inner_size();
+        self.hud.draw(
+            device,
+            queue,
+            &mut encoder,
+            target_view,
+            window_size.width,
+            window_size.height,
+            scale_factor,
+            hud_lines,
+        );
 
         queue.submit([encoder.finish()]);
         window.pre_present_notify();

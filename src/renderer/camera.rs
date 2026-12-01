@@ -59,6 +59,13 @@ impl OrbitCamera {
         }
     }
 
+    /// Move o alvo horizontal para o centro de um chunk, preservando a altura.
+    pub fn center_on_chunk(&mut self, coord: ChunkCoord, chunk_size: i32) {
+        let half_size = chunk_size as f32 * 0.5;
+        self.target.x = coord.x as f32 * chunk_size as f32 + half_size;
+        self.target.z = coord.z as f32 * chunk_size as f32 + half_size;
+    }
+
     /// Retorna o chunk horizontal que contém o alvo atual da câmera.
     pub fn target_chunk(&self, chunk_size: i32) -> ChunkCoord {
         let x = self.target.x.floor() as i32;

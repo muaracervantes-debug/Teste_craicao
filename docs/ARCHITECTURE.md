@@ -1,6 +1,6 @@
-# Arquitetura inicial
+# Arquitetura atual do protótipo
 
-Este documento registra as decisões da primeira versão do protótipo. O escopo atual é um mundo plano e estático, sem jogador, inimigos ou estruturas.
+Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chunks. O escopo ainda não inclui jogador, inimigos ou estruturas de gameplay; a geração pode ser plana ou usar um heightmap determinístico.
 
 ## Responsabilidades
 
@@ -19,14 +19,14 @@ O mundo usa uma grade tridimensional inteira:
 
 - X e Z: eixos horizontais.
 - Y: eixo vertical.
-- Cada chunk mede 16 × 16 × 16 blocos.
-- O índice linear dos dados é `x + 16 * (z + 16 * y)`.
+- O tamanho de cada chunk é configurável entre 4 e 64 blocos por eixo; o padrão é 16 × 16 × 16.
+- Para um chunk de lado `S`, o índice linear é `x + S * (z + S * y)`.
 
-A conversão de coordenadas globais utiliza divisão e resto euclidianos. Assim, uma posição global negativa também resulta em coordenadas locais entre 0 e 15.
+A conversão de coordenadas globais utiliza divisão e resto euclidianos. Assim, posições negativas também resultam em coordenadas locais no intervalo `0..S-1`.
 
 ## Dados de um chunk
 
-Cada chunk armazena 4.096 identificadores de bloco em um vetor contíguo. O identificador `Air` representa espaço vazio e `Ground` representa o bloco sólido usado pelo terreno inicial.
+Cada chunk armazena `S³` identificadores de bloco em um vetor contíguo (4.096 bytes no tamanho padrão 16³). O identificador `Air` representa espaço vazio e `Ground` representa o bloco sólido usado pelo terreno inicial.
 
 A estrutura não cria objetos independentes por bloco.
 
@@ -34,7 +34,7 @@ A estrutura não cria objetos independentes por bloco.
 
 O mundo utiliza um `HashMap<ChunkCoord, Chunk>` para localizar chunks pelas coordenadas inteiras. A estrutura não assume que o mundo completo terá dimensões fixas. A região ativa é centrada no chunk horizontal observado pela câmera; ao cruzar uma fronteira, chunks fora do raio são descarregados e novos são solicitados aos workers. O raio define a região quadrada de chunks que permanece carregada.
 
-A geração inicial cria uma região de 9 × 9 chunks, de coordenadas -4 a 4 nos eixos X e Z. O modo padrão preenche uma camada plana. O modo opcional `TERRAIN_MODE=heightmap` usa ruído de valor 2D determinístico com `TERRAIN_SEED`; o campo `layer_height` define a altura máxima das colunas. As amostras usam coordenadas globais, evitando descontinuidade nas fronteiras entre chunks.
+A região inicial padrão possui 9 × 9 chunks, de coordenadas -4 a 4 nos eixos X e Z; a configuração permite alterar esse raio. O modo padrão preenche uma camada plana. O modo opcional `TERRAIN_MODE=heightmap` usa ruído de valor 2D determinístico com `TERRAIN_SEED`; o campo `layer_height` define a altura máxima das colunas. As amostras usam coordenadas globais, evitando descontinuidade nas fronteiras entre chunks.
 
 ## Construção da malha
 
@@ -46,7 +46,7 @@ A implementação disponibiliza dois algoritmos. O face culling de referência e
 
 ## Geração assíncrona e streaming
 
-A função `generate_chunk` cria somente os dados CPU de um chunk e não consulta chunks vizinhos. `ChunkWorkerPool` executa essas tarefas em um número fixo de threads, usando uma fila protegida por mutex/condvar e um canal de resultados. Cada solicitação carrega uma geração (epoch); resultados de gerações antigas são descartados após mudanças de região/configuração. Ao mover a câmera, a fila ainda não iniciada é cancelada e as novas solicitações são ordenadas pela distância ao centro. A thread principal aceita no máximo oito resultados por quadro, insere os dados no mundo e executa malhagem/upload na GPU.
+A função `generate_chunk` cria somente os dados CPU de um chunk e não consulta chunks vizinhos. `ChunkWorkerPool` executa essas tarefas em um número fixo de threads, usando uma fila protegida por mutex/condvar e um canal de resultados. Cada solicitação carrega uma geração (epoch); resultados de gerações antigas são descartados após mudanças de região/configuração. Ao mover a câmera, a fila ainda não iniciada é cancelada e as novas solicitações são reordenadas por distância ao centro somente uma vez por região, evitando ordenar a lista a cada quadro. A thread principal aceita no máximo oito resultados por quadro, insere os dados no mundo e executa malhagem/upload na GPU.
 
 Quando um chunk entra ou sai, somente ele e seus seis vizinhos ortogonais são remalhados, para recalcular as faces que dependem da fronteira. Os chunks fora da região ativa são removidos dos dados CPU e dos buffers GPU.
 
@@ -69,8 +69,7 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 ## Limitações intencionais desta versão
 
 - Sem edição de blocos.
-- Sem edição de blocos.
-- Sem edição de blocos.
+- Sem jogador, entidades ou estruturas de gameplay.
 - Sem LOD ou Occlusion Culling.
 - Vértices armazenados em coordenadas de mundo em ponto flutuante; origem flutuante será considerada antes de ampliar o mundo para coordenadas muito distantes.
 

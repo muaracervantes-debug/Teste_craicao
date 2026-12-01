@@ -181,6 +181,7 @@ struct State {
     stream_center: ChunkCoord,
     pending_chunks: HashSet<ChunkCoord>,
     desired_chunks: HashSet<ChunkCoord>,
+    request_order: Vec<ChunkCoord>,
     stream_generation: u64,
     menu: Option<WorldSettingsMenu>,
     cursor_position: PhysicalPosition<f64>,
@@ -416,6 +417,7 @@ impl State {
             stream_center,
             pending_chunks: HashSet::new(),
             desired_chunks: Self::build_desired_chunks(config, stream_center),
+            request_order: Self::build_chunk_request_order(config, stream_center),
             stream_generation: 0,
             menu: None,
             cursor_position: PhysicalPosition::new(0.0, 0.0),
@@ -672,6 +674,7 @@ impl State {
 
         self.stream_center = self.camera.target_chunk(config.chunk_size);
         self.desired_chunks = Self::build_desired_chunks(config, self.stream_center);
+        self.request_order = Self::build_chunk_request_order(config, self.stream_center);
         self.chunk_store = ChunkStore::new(
             &self.save_root,
             config,
@@ -785,6 +788,26 @@ impl State {
         desired
     }
 
+    /// Cria a ordem de solicitação uma vez por região, não a cada quadro.
+    /// Chunks próximos ao centro são gerados primeiro; empates têm ordem estável.
+    fn build_chunk_request_order(config: WorldConfig, center: ChunkCoord) -> Vec<ChunkCoord> {
+        let mut order = Vec::with_capacity(config.total_chunk_count() as usize);
+        for y in 0..config.vertical_chunk_count() as i32 {
+            for z in center.z - config.chunk_radius..=center.z + config.chunk_radius {
+                for x in center.x - config.chunk_radius..=center.x + config.chunk_radius {
+                    order.push(ChunkCoord::new(x, y, z));
+                }
+            }
+        }
+
+        order.sort_unstable_by_key(|coord| {
+            let dx = i64::from(coord.x) - i64::from(center.x);
+            let dz = i64::from(coord.z) - i64::from(center.z);
+            (dx * dx + dz * dz, coord.y, coord.z, coord.x)
+        });
+        order
+    }
+
     fn update_chunk_streaming(&mut self) {
         let center = self.camera.target_chunk(self.config.chunk_size);
         if center != self.stream_center {
@@ -793,6 +816,7 @@ impl State {
             self.streamer.cancel_pending();
             self.pending_chunks.clear();
             self.desired_chunks = Self::build_desired_chunks(self.config, center);
+            self.request_order = Self::build_chunk_request_order(self.config, center);
             self.renderer
                 .set_chunk_borders(&self.device, self.config, center);
         }
@@ -823,15 +847,8 @@ impl State {
             Self::add_chunk_and_neighbors(coord, &mut dirty);
         }
 
-        // Solicita primeiro os chunks mais próximos do centro da câmera.
-        let mut to_request: Vec<ChunkCoord> = self.desired_chunks.iter().copied().collect();
-        to_request.sort_unstable_by_key(|coord| {
-            let dx = i64::from(coord.x) - i64::from(center.x);
-            let dz = i64::from(coord.z) - i64::from(center.z);
-            (dx * dx + dz * dz, coord.y, coord.z, coord.x)
-        });
-
-        for coord in to_request {
+        // A lista já foi ordenada quando a região ativa mudou.
+        for coord in self.request_order.iter().copied() {
             if self.world.get_chunk(coord).is_none() && !self.pending_chunks.contains(&coord) {
                 if self.streamer.request(
                     self.config,

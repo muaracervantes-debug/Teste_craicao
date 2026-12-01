@@ -26,8 +26,7 @@
 ## Evolução posterior
 
 - [x] Implementar Greedy Meshing experimental e testes de equivalência estrutural.
-- [x] Gerenciamento de uma região de chunks centrada na câmera, com carregamento/descarregamento dinâmico.
-- [x] Carregamento e descarregamento dinâmico ao redor da câmera, com raio configurável.
+- [x] Gerenciamento de uma região de chunks centrada na câmera, com carregamento/descarregamento dinâmico e raio configurável.
 - [x] Geração de dados CPU em pool fixo de workers com fila de solicitações/resultados e descarte de resultados obsoletos.
 - [x] Persistência em arquivos versionados por chunk, com validação de cabeçalho/checksum e restauração de configuração/centro da região.
 - [x] Terreno com diferentes alturas por heightmap determinístico, mantendo o modo plano como padrão.

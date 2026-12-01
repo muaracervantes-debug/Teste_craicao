@@ -23,7 +23,7 @@ use crate::{
     logging,
     mesh::{ChunkMesh, MeshingMode},
     renderer::{MenuTarget, MenuVisual, OrbitCamera, Renderer, menu_hit_test},
-    world::{MAX_CHUNK_RADIUS, World, WorldConfig, generate_world},
+    world::{MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig, generate_world_with_mode},
 };
 
 const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -167,6 +167,8 @@ struct State {
     total_memory_bytes: u64,
     process_memory_bytes: u64,
     config: WorldConfig,
+    terrain_mode: TerrainMode,
+    terrain_seed: u32,
     mesh_mode: MeshingMode,
     menu: Option<WorldSettingsMenu>,
     cursor_position: PhysicalPosition<f64>,
@@ -250,16 +252,26 @@ impl State {
             ..WorldConfig::default()
         };
         let mesh_mode = MeshingMode::from_env();
+        let terrain_mode = TerrainMode::from_env();
+        let terrain_seed = std::env::var("TERRAIN_SEED")
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(2026);
         logging::info(format!(
             "Algoritmo de malha selecionado: {}.",
             mesh_mode.as_str()
+        ));
+        logging::info(format!(
+            "Modo de terreno: {}, seed {}.",
+            terrain_mode.as_str(),
+            terrain_seed
         ));
         logging::info(format!(
             "Gerando mundo: raio {}, chunk {} e altura {}.",
             config.chunk_radius, config.chunk_size, config.layer_height
         ));
         let generation_started = Instant::now();
-        let world = generate_world(config);
+        let world = generate_world_with_mode(config, terrain_mode, terrain_seed);
         let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
         logging::info(format!(
@@ -332,6 +344,8 @@ impl State {
             total_memory_bytes,
             process_memory_bytes,
             config,
+            terrain_mode,
+            terrain_seed,
             mesh_mode,
             menu: None,
             cursor_position: PhysicalPosition::new(0.0, 0.0),
@@ -572,7 +586,7 @@ impl State {
         drop(old_world);
 
         let generation_started = Instant::now();
-        self.world = generate_world(config);
+        self.world = generate_world_with_mode(config, self.terrain_mode, self.terrain_seed);
         let generation_time = generation_started.elapsed();
 
         let meshing_started = Instant::now();

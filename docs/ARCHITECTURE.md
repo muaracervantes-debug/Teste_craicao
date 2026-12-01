@@ -34,7 +34,7 @@ A estrutura não cria objetos independentes por bloco.
 
 O mundo utiliza um `HashMap<ChunkCoord, Chunk>` para localizar chunks pelas coordenadas inteiras. A estrutura não assume que o mundo completo terá dimensões fixas.
 
-A primeira geração cria uma região de 9 × 9 chunks, de coordenadas -4 a 4 nos eixos X e Z. Cada chunk recebe uma camada de blocos em Y global igual a zero.
+A geração inicial cria uma região de 9 × 9 chunks, de coordenadas -4 a 4 nos eixos X e Z. O modo padrão preenche uma camada plana. O modo opcional `TERRAIN_MODE=heightmap` usa ruído de valor 2D determinístico com `TERRAIN_SEED`; o campo `layer_height` define a altura máxima das colunas. As amostras usam coordenadas globais, evitando descontinuidade nas fronteiras entre chunks.
 
 ## Construção da malha
 
@@ -67,3 +67,8 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 ## Benchmark
 
 `cargo run --release -- --benchmark` executa medições de CPU sem inicializar a janela ou a GPU. O programa mede geração do mundo e construção de malhas com os dois algoritmos em várias combinações de tamanho de chunk e raio. O resultado é CSV e usa a mediana de múltiplas execuções. O benchmark não mede upload, rasterização ou FPS; essas medições precisam ser feitas em execução gráfica.
+
+
+## Geração de relevo
+
+O modo `Flat` continua sendo o padrão para referência e benchmarks iniciais. O modo `Heightmap` produz colunas sólidas com alturas variáveis, usando ruído de valor 2D suavizado. A amostragem é baseada nas coordenadas globais X/Z e num seed configurável, não na coordenada local do chunk. Isso garante a mesma altura nos dois lados de uma fronteira e permite reproduzir o mesmo mapa com o mesmo seed. O parâmetro `layer_height` limita a altura máxima e determina quantas camadas verticais de chunks são necessárias.

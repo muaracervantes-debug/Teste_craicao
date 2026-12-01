@@ -30,6 +30,6 @@
 - [ ] Carregamento e descarregamento dinâmico.
 - [ ] Geração em workers com fila de resultados.
 - [ ] Persistência das alterações.
-- [ ] Terreno com diferentes alturas.
+- [x] Terreno com diferentes alturas por heightmap determinístico, mantendo o modo plano como padrão.
 - [ ] Recalcular somente chunks afetados por mudanças.
 - [ ] LOD e outras otimizações somente quando os benchmarks justificarem.

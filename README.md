@@ -33,7 +33,22 @@ $env:CHUNK_RADIUS = "8"
 cargo run --release
 ```
 
-O menu de configuração abre com **Esc**. Ele permite alterar a espessura vertical do terreno, o tamanho dos chunks e o raio horizontal; **Enter** aplica as alterações e **Esc** retoma a inspeção.
+O menu de configuração abre com **Esc**. Ele permite alterar a altura máxima/espessura do terreno, o tamanho dos chunks e o raio horizontal; **Enter** aplica as alterações e **Esc** retoma a inspeção.
+
+O terreno plano é o padrão. Para gerar um relevo determinístico por ruído 2D:
+
+```powershell
+$env:TERRAIN_MODE = "heightmap"
+$env:TERRAIN_SEED = "2026"
+cargo run --release
+```
+
+No modo `heightmap`, o campo de altura do menu define a elevação máxima em blocos. Use valores maiores que 1 para visualizar variação. O mesmo seed e as mesmas coordenadas globais sempre produzem as mesmas alturas, inclusive nas fronteiras entre chunks. Para voltar ao plano:
+
+```powershell
+Remove-Item Env:TERRAIN_MODE -ErrorAction SilentlyContinue
+cargo run --release
+```
 
 O algoritmo de malha padrão é o face culling tradicional. Para testar Greedy Meshing na janela:
 
@@ -96,6 +111,6 @@ Cada chunk armazena seus blocos em memória contígua. A geometria é construíd
 
 ## Limitações atuais
 
-A região ainda é gerada integralmente e permanece estática durante a execução. Ainda não há streaming, descarregamento dinâmico, persistência em disco, edição de blocos, relevo procedural, reconstrução seletiva ou LOD. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
+A região ainda é gerada integralmente e permanece estática durante a execução. Ainda não há streaming, descarregamento dinâmico, persistência em disco, edição de blocos, reconstrução seletiva ou LOD. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
 
 O GitHub Actions valida formatação, testes, compilação e build Release para Windows x64.

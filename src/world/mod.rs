@@ -6,7 +6,7 @@ mod generator;
 pub use block::BlockId;
 pub use chunk::{CHUNK_SIZE, CHUNK_SIZE_USIZE, CHUNK_VOLUME, Chunk};
 pub use coordinates::{BlockPos, ChunkCoord};
-pub use generator::{generate_flat_world, generate_world};
+pub use generator::{TerrainMode, generate_flat_world, generate_world, generate_world_with_mode};
 
 use std::collections::HashMap;
 

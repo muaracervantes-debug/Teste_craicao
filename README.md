@@ -111,7 +111,7 @@ Para comparar a construção das malhas com diferentes quantidades de threads:
 cargo run --release -- --benchmark-parallel
 ```
 
-O teste usa uma região de 17 × 17 chunks (289 chunks), compara face culling e Greedy Meshing e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. Nas execuções com mais threads, o tempo inclui criação e junção das threads, mas não inclui geração do mundo nem ordenação/preparação da lista de chunks. O resultado é salvo em `benchmark_parallel_results.csv`, com tempo mediano, aceleração (`speedup`) e eficiência paralela.
+O teste usa uma região de 17 × 17 chunks (289 chunks), compara face culling e Greedy Meshing e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
 
 ### Executar todos os benchmarks
 

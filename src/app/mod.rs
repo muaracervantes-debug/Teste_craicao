@@ -77,7 +77,7 @@ impl State {
                 ..Default::default()
             })
             .await?;
-        device.on_uncaptured_error(Box::new(|error| {
+        device.on_uncaptured_error(Arc::new(|error| {
             logging::error(format!("Erro wgpu não capturado: {error}"));
         }));
 

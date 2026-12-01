@@ -99,11 +99,7 @@ fn run_inner(repeats: usize) -> Result<(), String> {
     ];
     let mut boundary_chunks = vec![CENTER_CHUNK];
     boundary_chunks.extend(neighbor_offsets.map(|(x, y, z)| {
-        ChunkCoord::new(
-            CENTER_CHUNK.x + x,
-            CENTER_CHUNK.y + y,
-            CENTER_CHUNK.z + z,
-        )
+        ChunkCoord::new(CENTER_CHUNK.x + x, CENTER_CHUNK.y + y, CENTER_CHUNK.z + z)
     }));
     run_scenario(
         &gpu,
@@ -183,7 +179,9 @@ fn run_scenario(
 
     for coord in chunks_to_rebuild {
         if world.get_chunk(*coord).is_none() {
-            return Err(format!("O chunk {coord:?} necessário ao teste não está carregado."));
+            return Err(format!(
+                "O chunk {coord:?} necessário ao teste não está carregado."
+            ));
         }
     }
 
@@ -198,8 +196,7 @@ fn run_scenario(
         let mut samples = TimingSamples::default();
 
         for iteration in 0..repeats {
-            let result =
-                run_one_iteration(gpu, world, changed_position, chunks_to_rebuild, mode)?;
+            let result = run_one_iteration(gpu, world, changed_position, chunks_to_rebuild, mode)?;
             samples.mesh.push(result.0);
             samples.buffer_create.push(result.1);
             samples.upload_complete.push(result.2);
@@ -276,7 +273,9 @@ fn run_one_iteration(
 > {
     // A alteração lógica fica fora do intervalo medido para isolar a reconstrução.
     if !world.set_block(changed_position, BlockId::Air) {
-        return Err(format!("Não foi possível alterar o bloco em {changed_position:?}."));
+        return Err(format!(
+            "Não foi possível alterar o bloco em {changed_position:?}."
+        ));
     }
 
     let total_started = Instant::now();
@@ -306,7 +305,9 @@ fn run_one_iteration(
     drop(uploaded);
 
     if !world.set_block(changed_position, BlockId::Ground) {
-        return Err(format!("Não foi possível restaurar o bloco em {changed_position:?}."));
+        return Err(format!(
+            "Não foi possível restaurar o bloco em {changed_position:?}."
+        ));
     }
 
     Ok((
@@ -351,7 +352,6 @@ fn upload_meshes(
             mapped_at_creation: false,
         }));
         geometry_bytes += vertex_bytes.len() + index_bytes.len();
-
     }
 
     let buffer_create_elapsed = create_started.elapsed();

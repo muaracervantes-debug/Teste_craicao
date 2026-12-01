@@ -6,7 +6,7 @@ Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chun
 
 - `world`: mantém os dados lógicos dos blocos e o registro dos chunks carregados; gera chunks individualmente e fornece um pool de workers para a geração CPU assíncrona.
 - `mesh`: converte os dados de um chunk em vértices e índices, com face culling de referência e Greedy Meshing opcional.
-- `benchmark`: mede geração, construção completa de malhas, reconstrução incremental e construção paralela na CPU.
+- `benchmark`: mede geração, construção completa de malhas, reconstrução incremental e construção paralela na CPU; o benchmark GPU mede criação/transferência dos buffers em um dispositivo wgpu sem superfície.
 - `renderer`: mantém os recursos da GPU, renderiza uma malha por chunk e desenha a grade de bordas dos chunks.
 - `app`: inicializa janela, superfície gráfica, entrada e ciclo principal.
 - `debug`: expõe métricas simples durante os testes.
@@ -87,6 +87,24 @@ Os comandos `--benchmark-partial-update` e `--benchmark-boundary-update` geram u
 - Atualização de fronteira: remove um bloco junto à face positiva de X e mede o chunk central e seus seis vizinhos ortogonais carregados. Essa seleção reproduz a política atual de invalidação; embora a alteração esteja em uma única face, todos os vizinhos carregados são reconstruídos.
 
 Cada cenário executa Face Culling e Greedy Meshing, usa a mediana das repetições e gera um CSV separado. O arquivo registra quantos chunks foram reconstruídos e o tamanho resultante da geometria.
+
+## Benchmark de atualização CPU + GPU
+
+`cargo run --release -- --benchmark-gpu` cria uma instância wgpu sem janela/superfície, solicita um adaptador e cria um dispositivo e uma fila. No Windows, usa DX12 por padrão, respeitando `WGPU_BACKEND` quando definido. O benchmark não inicializa o renderer da janela e não executa rasterização.
+
+Para cada algoritmo e cenário, o fluxo cronometrado é:
+
+1. Construir na CPU as malhas dos chunks invalidados e guardar seus vértices/índices.
+2. Criar buffers de vértices e índices na GPU com os usos `VERTEX | COPY_DST` e `INDEX | COPY_DST`.
+3. Enfileirar os dados com `Queue::write_buffer`, submeter a fila e aguardar a conclusão da submissão via `Device::poll`.
+
+O CSV separa o tempo da malhagem, a criação dos buffers, o envio/submissão/espera da transferência e o tempo total. A alteração lógica do bloco ocorre antes do início da medição e a restauração depois que a transferência terminou; portanto o resultado isola o custo de reconstrução de geometria e sua atualização nos buffers, não inclui a escrita lógica do bloco nem o desenho do frame.
+
+Uma execução de aquecimento é descartada por algoritmo/cenário. As medições seguintes usam a mediana de `BENCHMARK_REPEATS` repetições. O arquivo `benchmark_gpu_update_results.csv` também registra o adaptador, backend e tipo de dispositivo para facilitar a comparação entre máquinas.
+
+`gpu_buffer_bytes` é a soma exata dos tamanhos solicitados para os buffers de vértices e índices criados pelo benchmark. Não mede alocações internas, alinhamento, cache ou a memória total de VRAM reportada pelo driver. A duração de envio/submissão/espera é uma medição de ponta a ponta no lado da aplicação até a conclusão da submissão; não representa somente o tempo interno do controlador de memória da GPU.
+
+O benchmark não mede rasterização, apresentação, FPS nem uso total da GPU. Ele compara o custo de gerar malhas e transferir geometria para recursos GPU.
 
 ## Benchmark de construção paralela
 

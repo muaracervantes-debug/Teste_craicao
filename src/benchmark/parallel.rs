@@ -32,7 +32,7 @@ pub(super) fn run(repeats: usize) {
         }
     };
     let mut csv_file = BufWriter::new(file);
-    let header = "chunk_size,layer_height,radius,chunks,mode,threads,end_to_end_median_ms,mesh_phase_median_ms,serial_mesh_phase_ms,mesh_phase_speedup,mesh_phase_efficiency_pct,end_to_end_speedup,vertices,triangles,geometry_bytes";
+    let header = "chunk_size,layer_height,radius,chunks,mode,repeats,threads,end_to_end_median_ms,mesh_phase_median_ms,serial_mesh_phase_ms,mesh_phase_speedup,mesh_phase_efficiency_pct,end_to_end_speedup,vertices,triangles,geometry_bytes";
     println!("{header}");
     if let Err(error) = writeln!(csv_file, "{header}") {
         eprintln!("[benchmark-parallel] erro ao escrever cabeçalho: {error}");
@@ -94,12 +94,13 @@ pub(super) fn run(repeats: usize) {
             }
 
             let row = format!(
-                "{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.1},{:.3},{},{},{}",
+                "{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.1},{:.3},{},{},{}",
                 PARALLEL_CONFIG.chunk_size,
                 PARALLEL_CONFIG.layer_height,
                 PARALLEL_CONFIG.chunk_radius,
                 world.chunk_count(),
                 mode.as_str(),
+                repeats,
                 requested_threads,
                 end_to_end_ms,
                 mesh_phase_ms,

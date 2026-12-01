@@ -34,9 +34,7 @@ fn main() {
             }
         };
 
-        eprintln!(
-            "[benchmark] quantidade de repetições: {repeats} (origem: {source})"
-        );
+        eprintln!("[benchmark] quantidade de repetições: {repeats} (origem: {source})");
 
         match mode.as_str() {
             "--benchmark" => benchmark::run(repeats),
@@ -107,10 +105,7 @@ fn parse_benchmark_repeats(arguments: &[String]) -> Result<(usize, String), Stri
         match std::env::var("BENCHMARK_REPEATS") {
             Ok(value) => (value, "variável BENCHMARK_REPEATS"),
             Err(std::env::VarError::NotPresent) => {
-                return Ok((
-                    DEFAULT_BENCHMARK_REPEATS,
-                    "padrão do programa".to_owned(),
-                ));
+                return Ok((DEFAULT_BENCHMARK_REPEATS, "padrão do programa".to_owned()));
             }
             Err(std::env::VarError::NotUnicode(_)) => {
                 return Err("BENCHMARK_REPEATS contém um valor que não é texto válido.".to_owned());

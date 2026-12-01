@@ -198,6 +198,16 @@ impl World {
             .map_or(BlockId::Air, |chunk| chunk.get_local(x, y, z))
     }
 
+    /// Altera um bloco em um chunk carregado. Retorna false quando o chunk não existe.
+    pub fn set_block(&mut self, position: BlockPos, block: BlockId) -> bool {
+        let coord = position.chunk_coord_with_size(self.chunk_size);
+        let [x, y, z] = position.local_coords_with_size(self.chunk_size);
+
+        self.chunks
+            .get_mut(&coord)
+            .is_some_and(|chunk| chunk.set_local(x, y, z, block))
+    }
+
     pub fn chunks(&self) -> impl Iterator<Item = &Chunk> {
         self.chunks.values()
     }
@@ -248,5 +258,23 @@ mod tests {
         };
 
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn set_block_updates_loaded_chunks_and_rejects_missing_chunks() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 2,
+            chunk_radius: 0,
+        };
+        let mut world = generate_world(config);
+        let loaded_position = BlockPos::new(3, 0, 4);
+        let missing_position = BlockPos::new(8, 0, 4);
+
+        assert_eq!(world.get_block(loaded_position), BlockId::Ground);
+        assert!(world.set_block(loaded_position, BlockId::Air));
+        assert_eq!(world.get_block(loaded_position), BlockId::Air);
+        assert!(!world.set_block(missing_position, BlockId::Ground));
+        assert_eq!(world.get_block(missing_position), BlockId::Air);
     }
 }

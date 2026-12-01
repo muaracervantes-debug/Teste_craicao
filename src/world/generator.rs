@@ -91,8 +91,7 @@ pub fn generate_chunk(
 
     match mode {
         TerrainMode::Flat => {
-            let height =
-                (config.layer_height - world_y_start).clamp(0, config.chunk_size) as usize;
+            let height = (config.layer_height - world_y_start).clamp(0, config.chunk_size) as usize;
             for local_y in 0..height {
                 chunk.fill_horizontal_layer(local_y, BlockId::Ground);
             }
@@ -265,10 +264,7 @@ mod tests {
                 for y in 0..height {
                     assert_eq!(world.get_block(BlockPos::new(x, y, z)), BlockId::Ground);
                 }
-                assert_eq!(
-                    world.get_block(BlockPos::new(x, height, z)),
-                    BlockId::Air
-                );
+                assert_eq!(world.get_block(BlockPos::new(x, height, z)), BlockId::Air);
             }
         }
     }

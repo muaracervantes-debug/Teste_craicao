@@ -677,10 +677,7 @@ impl State {
         self.window.request_redraw();
     }
 
-    fn build_desired_chunks(
-        config: WorldConfig,
-        center: ChunkCoord,
-    ) -> HashSet<ChunkCoord> {
+    fn build_desired_chunks(config: WorldConfig, center: ChunkCoord) -> HashSet<ChunkCoord> {
         let mut desired = HashSet::with_capacity(config.total_chunk_count() as usize);
         for y in 0..config.vertical_chunk_count() as i32 {
             for z in center.z - config.chunk_radius..=center.z + config.chunk_radius {

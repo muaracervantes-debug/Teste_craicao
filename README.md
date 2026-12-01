@@ -113,6 +113,28 @@ cargo run --release -- --benchmark-parallel
 
 O teste usa uma região de 17 × 17 chunks (289 chunks), compara face culling e Greedy Meshing e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
 
+### Benchmark de atualização com GPU
+
+Para medir também a etapa gráfica da atualização, incluindo alocação dos buffers e transferência dos dados para a GPU:
+
+```powershell
+cargo run --release -- --benchmark-gpu
+```
+
+Esse benchmark não abre janela: cria uma instância wgpu sem superfície, seleciona um adaptador e cria um dispositivo gráfico. Para os cenários de atualização parcial e de fronteira, ele compara Face Culling e Greedy Meshing e registra separadamente:
+
+- Tempo de construção da malha na CPU.
+- Tempo de criação dos buffers de vértices e índices na GPU.
+- Tempo de envio dos dados, submissão da fila e espera até a conclusão da transferência.
+- Tempo total da atualização, desde o início da construção da malha até a conclusão do upload.
+- Quantidade de vértices/triângulos e bytes de geometria mantidos nos buffers GPU.
+
+O teste executa uma rodada de aquecimento por algoritmo/cenário, descartada das estatísticas, e depois usa a mediana das repetições definidas por `BENCHMARK_REPEATS`. Os resultados são salvos em `benchmark_gpu_update_results.csv`, incluindo o nome, backend e tipo do adaptador.
+
+**Memória GPU:** `gpu_buffer_bytes` representa a soma dos tamanhos solicitados para os buffers de vértices e índices criados pelo benchmark. É uma estimativa da memória de geometria gerenciada pelo protótipo, não uma leitura do consumo total de VRAM feito pelo driver. O tempo de transferência é medido de forma ponta a ponta com wgpu; não é um contador isolado do tempo interno do hardware.
+
+Esse teste requer um adaptador gráfico disponível e não mede rasterização, desenho na tela ou FPS. No Windows, DX12 é o backend padrão, assim como na janela do protótipo. A variável `WGPU_BACKEND` pode selecionar outro backend para diagnóstico.
+
 ### Executar todos os benchmarks
 
 ```powershell
@@ -121,7 +143,7 @@ cargo run --release -- --benchmark-all
 
 Esse comando executa o benchmark original, os dois testes de atualização e o teste de construção paralela. Cada conjunto gera seu próprio CSV. Os arquivos correspondentes são recriados a cada execução.
 
-**Limitações das medições:** todos esses benchmarks medem etapas de CPU. Eles não medem upload de buffers, rasterização, tempo de GPU ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
+**Limitações das medições:** os benchmarks sem `--benchmark-gpu` medem somente etapas de CPU. O benchmark GPU mede criação e transferência de buffers, mas não rasterização, desenho na tela ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
 
 ## Persistência do mundo
 

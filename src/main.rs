@@ -8,6 +8,9 @@ mod world;
 
 use winit::event_loop::{ControlFlow, EventLoop};
 
+const DEFAULT_BENCHMARK_REPEATS: usize = 3;
+const MAX_BENCHMARK_REPEATS: usize = 1000;
+
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let benchmark_mode = arguments.iter().find(|argument| {
@@ -23,11 +26,17 @@ fn main() {
     });
 
     if let Some(mode) = benchmark_mode {
-        let repeats = std::env::var("BENCHMARK_REPEATS")
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(3)
-            .clamp(1, 20);
+        let (repeats, source) = match parse_benchmark_repeats(&arguments) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("[benchmark] {error}");
+                return;
+            }
+        };
+
+        eprintln!(
+            "[benchmark] quantidade de repetições: {repeats} (origem: {source})"
+        );
 
         match mode.as_str() {
             "--benchmark" => benchmark::run(repeats),
@@ -63,4 +72,106 @@ fn main() {
         logging::error(format!("O event loop terminou com erro: {error}"));
     }
     logging::info("Aplicação encerrada.");
+}
+
+fn parse_benchmark_repeats(arguments: &[String]) -> Result<(usize, String), String> {
+    let mut cli_value = None;
+    let mut index = 0;
+
+    while index < arguments.len() {
+        let argument = &arguments[index];
+
+        if argument == "--repeats" {
+            if cli_value.is_some() {
+                return Err("A opção --repeats foi informada mais de uma vez.".to_owned());
+            }
+
+            index += 1;
+            let value = arguments
+                .get(index)
+                .ok_or_else(|| "Falta o número depois de --repeats.".to_owned())?;
+            cli_value = Some(value.as_str());
+        } else if let Some(value) = argument.strip_prefix("--repeats=") {
+            if cli_value.is_some() {
+                return Err("A opção --repeats foi informada mais de uma vez.".to_owned());
+            }
+            cli_value = Some(value);
+        }
+
+        index += 1;
+    }
+
+    let (raw_value, source) = if let Some(value) = cli_value {
+        (value.to_owned(), "argumento --repeats")
+    } else {
+        match std::env::var("BENCHMARK_REPEATS") {
+            Ok(value) => (value, "variável BENCHMARK_REPEATS"),
+            Err(std::env::VarError::NotPresent) => {
+                return Ok((
+                    DEFAULT_BENCHMARK_REPEATS,
+                    "padrão do programa".to_owned(),
+                ));
+            }
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err("BENCHMARK_REPEATS contém um valor que não é texto válido.".to_owned());
+            }
+        }
+    };
+
+    let repeats = raw_value.parse::<usize>().map_err(|_| {
+        format!(
+            "Valor inválido para {source}: '{raw_value}'. Informe um inteiro entre 1 e {MAX_BENCHMARK_REPEATS}."
+        )
+    })?;
+
+    if !(1..=MAX_BENCHMARK_REPEATS).contains(&repeats) {
+        return Err(format!(
+            "Quantidade de repetições fora do limite: {repeats}. Informe um valor entre 1 e {MAX_BENCHMARK_REPEATS}."
+        ));
+    }
+
+    Ok((repeats, source.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_repetition_count_from_cli_argument() {
+        let arguments = vec![
+            "--benchmark-all".to_owned(),
+            "--repeats".to_owned(),
+            "20".to_owned(),
+        ];
+
+        assert_eq!(
+            parse_benchmark_repeats(&arguments).unwrap(),
+            (20, "argumento --repeats".to_owned())
+        );
+    }
+
+    #[test]
+    fn parses_repetition_count_from_equals_syntax() {
+        let arguments = vec!["--repeats=7".to_owned()];
+
+        assert_eq!(
+            parse_benchmark_repeats(&arguments).unwrap(),
+            (7, "argumento --repeats".to_owned())
+        );
+    }
+
+    #[test]
+    fn rejects_zero_repetitions() {
+        let arguments = vec!["--repeats".to_owned(), "0".to_owned()];
+
+        assert!(parse_benchmark_repeats(&arguments).is_err());
+    }
+
+    #[test]
+    fn rejects_repetition_count_above_limit() {
+        let arguments = vec!["--repeats=1001".to_owned()];
+
+        assert!(parse_benchmark_repeats(&arguments).is_err());
+    }
 }

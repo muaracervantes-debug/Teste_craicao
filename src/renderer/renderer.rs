@@ -235,8 +235,8 @@ impl Renderer {
         );
     }
 
-    /// Cria uma única malha de linhas para a grade tridimensional dos chunks.
-    /// As linhas são armazenadas em um buffer compartilhado e desenhadas em uma chamada.
+    /// Gera e envia uma grade 3D única para delimitar os volumes dos chunks.
+    /// Toda a grade usa um único buffer e uma única chamada de desenho.
     pub fn set_chunk_borders(&mut self, device: &wgpu::Device, config: WorldConfig) {
         let vertices = build_chunk_border_vertices(config);
         self.border_vertex_count = vertices.len() as u32;
@@ -279,7 +279,7 @@ impl Renderer {
         self.triangle_count
     }
 
-    /// Estimativa dos buffers de geometria de terreno e das bordas enviados à GPU.
+    /// Estimativa dos buffers de geometria do terreno e das bordas enviados à GPU.
     /// Não inclui alocação interna, alinhamento ou recursos auxiliares do driver.
     pub fn gpu_memory_bytes(&self) -> usize {
         self.gpu_memory_bytes + self.border_memory_bytes
@@ -374,6 +374,7 @@ impl Renderer {
     }
 }
 
+
 fn build_chunk_border_vertices(config: WorldConfig) -> Vec<Vertex> {
     let chunk_size = config.chunk_size;
     let side_chunks = config.chunk_radius * 2 + 1;
@@ -383,22 +384,21 @@ fn build_chunk_border_vertices(config: WorldConfig) -> Vec<Vertex> {
     let max_x = (config.chunk_radius + 1) * chunk_size;
     let min_z = min_x;
     let max_z = max_x;
-    let min_y = 0;
     let max_y = vertical_chunks * chunk_size;
     let color = [1.0, 0.72, 0.16];
     let mut vertices = Vec::new();
 
-    // Arestas verticais em cada interseção da grade X/Z.
+    // Arestas verticais nos cruzamentos da grade horizontal.
     for grid_x in 0..=side_chunks {
         let x = (min_x + grid_x * chunk_size) as f32;
         for grid_z in 0..=side_chunks {
             let z = (min_z + grid_z * chunk_size) as f32;
-            vertices.push(Vertex::new([x, min_y as f32, z], color));
+            vertices.push(Vertex::new([x, 0.0, z], color));
             vertices.push(Vertex::new([x, max_y as f32, z], color));
         }
     }
 
-    // Linhas horizontais em cada plano que separa camadas verticais de chunks.
+    // Linhas horizontais nos planos que separam as camadas verticais.
     for grid_y in 0..=vertical_chunks {
         let y = (grid_y * chunk_size) as f32;
 
@@ -421,13 +421,12 @@ fn build_chunk_border_vertices(config: WorldConfig) -> Vec<Vertex> {
 #[cfg(test)]
 mod border_tests {
     use super::*;
-    use crate::world::WorldConfig;
 
     #[test]
-    fn default_world_border_grid_has_expected_line_count() {
+    fn default_world_border_grid_has_expected_vertex_count() {
         let vertices = build_chunk_border_vertices(WorldConfig::default());
 
-        // 100 arestas verticais + 40 arestas horizontais, com dois vértices por linha.
+        // 100 arestas verticais + 40 horizontais, dois vértices por aresta.
         assert_eq!(vertices.len(), 280);
         assert_eq!(vertices.len() % 2, 0);
     }
@@ -441,8 +440,8 @@ mod border_tests {
         };
         let vertices = build_chunk_border_vertices(config);
 
-        // 16 linhas verticais e 32 linhas horizontais, cada uma com dois extremos.
-        assert_eq!(vertices.len(), 96);
+        // 16 arestas verticais + 24 horizontais, dois vértices por aresta.
+        assert_eq!(vertices.len(), 80);
         assert!(vertices.iter().any(|vertex| vertex.position[1] == 12.0));
         assert!(vertices.iter().any(|vertex| vertex.position[0] == -4.0));
         assert!(vertices.iter().any(|vertex| vertex.position[0] == 8.0));

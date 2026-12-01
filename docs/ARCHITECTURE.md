@@ -47,11 +47,11 @@ A implementação atual usa face culling. Greedy Meshing ainda não foi adiciona
 
 Cada chunk com geometria recebe um vertex buffer e um index buffer na GPU. Todos os chunks reutilizam o mesmo pipeline, shader, layout de vértice e uniforme de câmera.
 
-A grade de bordas é gerada separadamente como uma única lista de linhas 3D. As arestas verticais e os planos horizontais que separam as camadas de chunks são consolidados em um único vertex buffer e enviados em uma única chamada de desenho. O pipeline usa o mesmo uniforme de câmera, respeita o teste de profundidade e não grava no buffer de profundidade, permitindo que o terreno oculte as linhas que estiverem atrás dele.
+As bordas dos chunks são geradas separadamente como uma grade 3D de linhas, consolidada em um único vertex buffer e enviada em uma única chamada de desenho. A grade acompanha as dimensões configuradas do mundo, incluindo as divisões entre camadas verticais. O pipeline compartilha o uniforme da câmera, usa teste de profundidade e não grava no buffer de profundidade, portanto as linhas atrás do terreno ficam ocultas.
 
-Quando a configuração do mundo muda, o buffer de bordas é reconstruído junto com as malhas dos chunks. Sua memória de vértices é incluída na estimativa dos buffers de geometria da GPU.
+Quando a configuração do mundo muda, o buffer da grade é reconstruído junto com as malhas. Sua memória é incluída na estimativa dos buffers de geometria da GPU.
 
-A câmera atualiza somente o uniforme de transformação. A movimentação da câmera não reconstrói as malhas nem a grade de bordas.
+A câmera atualiza somente o uniforme de transformação. A movimentação da câmera não reconstrói as malhas nem a grade.
 
 ## Limitações intencionais desta versão
 

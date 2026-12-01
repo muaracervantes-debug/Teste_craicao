@@ -27,7 +27,8 @@ use crate::{
     renderer::{MenuTarget, MenuVisual, OrbitCamera, Renderer, menu_hit_test},
     world::{
         ChunkCoord, ChunkStore, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World,
-        WorldConfig, generate_chunk,
+        WorldConfig, WorldSettingsSnapshot, generate_chunk, load_world_settings,
+        save_world_settings,
     },
 };
 

@@ -16,6 +16,7 @@
 - [x] Benchmark de reconstrução de somente um chunk após alteração de bloco.
 - [x] Benchmark de reconstrução do chunk alterado e dos vizinhos em uma alteração de fronteira.
 - [x] Benchmark de construção de malhas com 1, 2, 4 e 8 threads, com comparação de aceleração e eficiência.
+- [x] Benchmark headless de atualização CPU + GPU para os cenários parcial e de fronteira, incluindo criação de buffers e conclusão da transferência.
 
 ## Entrega seguinte — Diagnóstico e validação
 

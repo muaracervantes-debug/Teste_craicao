@@ -84,8 +84,7 @@ pub(super) fn run(repeats: usize) {
             let baseline_mesh_ms = serial_mesh_phase_ms.unwrap_or(mesh_phase_ms);
             let baseline_total_ms = serial_end_to_end_ms.unwrap_or(end_to_end_ms);
             let mesh_phase_speedup = baseline_mesh_ms / mesh_phase_ms.max(f64::EPSILON);
-            let mesh_phase_efficiency =
-                mesh_phase_speedup / requested_threads as f64 * 100.0;
+            let mesh_phase_efficiency = mesh_phase_speedup / requested_threads as f64 * 100.0;
             let end_to_end_speedup = baseline_total_ms / end_to_end_ms.max(f64::EPSILON);
 
             if requested_threads == 1 {

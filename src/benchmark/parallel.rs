@@ -56,7 +56,8 @@ pub(super) fn run(repeats: usize) {
             let mut measured_totals = MeshTotals::default();
 
             for iteration in 0..repeats {
-                let (end_to_end, mesh_phase, totals) = measure_meshes(&world, mode, requested_threads);
+                let (end_to_end, mesh_phase, totals) =
+                    measure_meshes(&world, mode, requested_threads);
                 end_to_end_samples.push(end_to_end);
                 mesh_phase_samples.push(mesh_phase);
                 measured_totals = totals;

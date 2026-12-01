@@ -176,7 +176,8 @@ mod tests {
     }
 
     #[test]
-    // Confirms vertex coordinates use the configured chunk edge length.\n    fn custom_sized_chunks_mesh_at_their_global_positions() {
+    // Confirms vertex coordinates use the configured chunk edge length.
+    fn custom_sized_chunks_mesh_at_their_global_positions() {
         let config = WorldConfig {
             chunk_size: 8,
             layer_height: 1,

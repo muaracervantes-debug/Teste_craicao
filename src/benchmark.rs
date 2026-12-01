@@ -19,8 +19,26 @@ struct MeshTotals {
 fn measure_mesh(world: &World, mode: MeshingMode) -> (Duration, MeshTotals) {
     let started = Instant::now();
     let mut totals = MeshTotals::default();
+    let total_chunks = world.chunk_count();
 
-    for chunk in world.chunks() {
+    eprintln!(
+        "[benchmark] iniciando {} em {} chunks",
+        mode.as_str(),
+        total_chunks
+    );
+
+    for (index, chunk) in world.chunks().enumerate() {
+        // Registra progresso em intervalos curtos para identificar em qual
+        // trecho o processo para, sem gerar uma linha para cada chunk.
+        if index == 0 || (index + 1) % 8 == 0 || index + 1 == total_chunks {
+            eprintln!(
+                "[benchmark] {}: iniciando chunk {}/{}",
+                mode.as_str(),
+                index + 1,
+                total_chunks
+            );
+        }
+
         let mesh = ChunkMesh::build_with_mode(chunk, world, mode);
         totals.vertices += mesh.vertices.len();
         totals.indices += mesh.indices.len();
@@ -29,6 +47,7 @@ fn measure_mesh(world: &World, mode: MeshingMode) -> (Duration, MeshTotals) {
         black_box(mesh.vertices.len());
     }
 
+    eprintln!("[benchmark] {} concluído", mode.as_str());
     (started.elapsed(), totals)
 }
 
@@ -64,15 +83,23 @@ pub fn run(repeats: usize) {
         },
     ];
 
+    eprintln!("[benchmark] iniciado; repetições por configuração: {repeats}");
     println!(
         "chunk_size,layer_height,radius,chunks,mode,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes"
     );
 
-    for config in configurations {
+    for (config_index, config) in configurations.into_iter().enumerate() {
         if let Err(error) = config.validate() {
             eprintln!("Configuração ignorada ({config:?}): {error}");
             continue;
         }
+
+        eprintln!(
+            "[benchmark] configuração {}/{}: {:?}",
+            config_index + 1,
+            configurations.len(),
+            config
+        );
 
         let mut generation_samples = Vec::with_capacity(repeats);
         let mut face_samples = Vec::with_capacity(repeats);
@@ -82,10 +109,20 @@ pub fn run(repeats: usize) {
         let mut chunk_count = 0usize;
 
         for iteration in 0..repeats {
+            eprintln!(
+                "[benchmark] configuração {}, repetição {}/{}: gerando mundo",
+                config_index + 1,
+                iteration + 1,
+                repeats
+            );
             let generation_started = Instant::now();
             let world = generate_world(config);
             generation_samples.push(generation_started.elapsed());
             chunk_count = world.chunk_count();
+            eprintln!(
+                "[benchmark] mundo gerado: {} chunks; iniciando cálculo das malhas",
+                chunk_count
+            );
 
             // Alterna a ordem para reduzir o viés causado por cache e aquecimento.
             if iteration % 2 == 0 {
@@ -106,6 +143,12 @@ pub fn run(repeats: usize) {
                 face_totals = totals;
             }
             black_box(world.chunk_count());
+            eprintln!(
+                "[benchmark] configuração {}, repetição {}/{} concluída",
+                config_index + 1,
+                iteration + 1,
+                repeats
+            );
         }
 
         let generation_ms = median(generation_samples).as_secs_f64() * 1000.0;
@@ -136,5 +179,12 @@ pub fn run(repeats: usize) {
             greedy_totals.triangles,
             greedy_totals.geometry_bytes
         );
+        eprintln!(
+            "[benchmark] configuração {}/{} concluída",
+            config_index + 1,
+            configurations.len()
+        );
     }
+
+    eprintln!("[benchmark] finalizado");
 }

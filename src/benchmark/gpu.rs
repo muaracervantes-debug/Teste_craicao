@@ -131,7 +131,7 @@ async fn create_gpu_context() -> Result<GpuContext, String> {
     let backends = wgpu::Backends::from_env().unwrap_or(default_backends);
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
-        ..Default::default()
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
 
     let adapter = instance

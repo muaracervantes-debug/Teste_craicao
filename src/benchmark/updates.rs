@@ -121,7 +121,7 @@ fn run_scenario_with_world(
         }
     };
     let mut csv_file = BufWriter::new(file);
-    let header = "scenario,chunk_size,layer_height,radius,total_chunks,mode,rebuilt_chunks,meshing_median_ms,vertices,triangles,geometry_bytes";
+    let header = "scenario,chunk_size,layer_height,radius,total_chunks,mode,repeats,rebuilt_chunks,meshing_median_ms,vertices,triangles,geometry_bytes";
     println!("{header}");
     if let Err(error) = writeln!(csv_file, "{header}") {
         eprintln!("[benchmark-update] erro ao escrever cabeçalho: {error}");
@@ -177,12 +177,13 @@ fn run_scenario_with_world(
 
         let elapsed_ms = median(samples).as_secs_f64() * 1000.0;
         let row = format!(
-            "{scenario},{},{},{},{},{},{},{:.3},{},{},{}",
+            "{scenario},{},{},{},{},{},{},{},{:.3},{},{},{}",
             UPDATE_CONFIG.chunk_size,
             UPDATE_CONFIG.layer_height,
             UPDATE_CONFIG.chunk_radius,
             world.chunk_count(),
             mode.as_str(),
+            repeats,
             chunks_to_rebuild.len(),
             elapsed_ms,
             last_totals.vertices,

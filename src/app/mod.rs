@@ -47,10 +47,24 @@ struct State {
 
 impl State {
     async fn new(display: OwnedDisplayHandle, window: Arc<Window>) -> Result<Self, Box<dyn Error>> {
+        logging::info("Selecionando backend gráfico.");
+        // No Windows, priorizamos DX12 para evitar um crash conhecido do
+        // backend Vulkan 30.x durante request_device em algumas GPUs Intel UHD.
+        // WGPU_BACKEND permite sobrescrever a escolha para diagnóstico (ex.: gl).
+        let default_backends = if cfg!(target_os = "windows") {
+            wgpu::Backends::DX12
+        } else {
+            wgpu::Backends::all()
+        };
+        let backends = wgpu::Backends::from_env().unwrap_or(default_backends);
+        logging::info(format!("Backends habilitados: {backends:?}"));
+
         logging::info("Criando instância wgpu.");
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(
-            Box::new(display),
-        ));
+        let instance_descriptor = wgpu::InstanceDescriptor {
+            backends,
+            ..wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display))
+        };
+        let instance = wgpu::Instance::new(instance_descriptor);
 
         logging::info("Criando superfície de renderização.");
         let surface = instance.create_surface(window.clone())?;
@@ -70,13 +84,14 @@ impl State {
             adapter_info.name, adapter_info.backend, adapter_info.device_type
         ));
 
-        logging::info("Solicitando dispositivo e fila da GPU.");
+        logging::info("Solicitando dispositivo e fila da GPU via adapter.request_device.");
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("teste-craicao-device"),
                 ..Default::default()
             })
             .await?;
+        logging::info("Dispositivo e fila da GPU criados com sucesso.");
         device.on_uncaptured_error(Arc::new(|error| {
             logging::error(format!("Erro wgpu não capturado: {error}"));
         }));

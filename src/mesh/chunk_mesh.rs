@@ -45,7 +45,7 @@ pub struct ChunkMesh {
 impl ChunkMesh {
     pub fn build(chunk: &Chunk, world: &World) -> Self {
         let mut mesh = Self::default();
-        let size = crate::world::CHUNK_SIZE_USIZE;
+        let size = chunk.size_usize();
 
         for y in 0..size {
             for z in 0..size {
@@ -60,8 +60,6 @@ impl ChunkMesh {
                         let neighbor =
                             block_pos.offset(face.normal.x, face.normal.y, face.normal.z);
 
-                        // Consulta o mundo, não apenas o chunk atual: isso remove
-                        // corretamente as faces internas entre chunks vizinhos.
                         if world.get_block(neighbor).is_solid() {
                             continue;
                         }
@@ -103,7 +101,6 @@ impl ChunkMesh {
     }
 }
 
-/// Retorna os quatro cantos em ordem anti-horária quando vistos pelo lado externo.
 fn face_corners(position: BlockPos, face_index: usize) -> [[f32; 3]; 4] {
     let x = position.x as f32;
     let y = position.y as f32;
@@ -113,17 +110,11 @@ fn face_corners(position: BlockPos, face_index: usize) -> [[f32; 3]; 4] {
     let z1 = z + 1.0;
 
     match face_index {
-        // Topo (+Y)
         0 => [[x, y1, z], [x, y1, z1], [x1, y1, z1], [x1, y1, z]],
-        // Base (-Y)
         1 => [[x, y, z], [x1, y, z], [x1, y, z1], [x, y, z1]],
-        // Leste (+X)
         2 => [[x1, y, z], [x1, y1, z], [x1, y1, z1], [x1, y, z1]],
-        // Oeste (-X)
         3 => [[x, y, z], [x, y, z1], [x, y1, z1], [x, y1, z]],
-        // Sul (+Z)
         4 => [[x, y, z1], [x1, y, z1], [x1, y1, z1], [x, y1, z1]],
-        // Norte (-Z)
         5 => [[x, y, z], [x, y1, z], [x1, y1, z], [x1, y, z]],
         _ => unreachable!("Índice de face inválido."),
     }
@@ -131,7 +122,7 @@ fn face_corners(position: BlockPos, face_index: usize) -> [[f32; 3]; 4] {
 
 #[cfg(test)]
 mod tests {
-    use crate::world::{BlockId, ChunkCoord};
+    use crate::world::{BlockId, ChunkCoord, WorldConfig};
 
     use super::*;
 
@@ -161,7 +152,6 @@ mod tests {
         let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
         let mesh = ChunkMesh::build(chunk, &world);
 
-        // Dois cubos isolados teriam 12 faces; a face de contato é removida em ambos.
         assert_eq!(mesh.vertices.len(), 40);
         assert_eq!(mesh.indices.len(), 60);
     }
@@ -183,5 +173,19 @@ mod tests {
 
         assert_eq!(left_mesh.vertices.len(), 20);
         assert_eq!(right_mesh.vertices.len(), 20);
+    }
+
+    #[test]
+    // Confirms vertex coordinates use the configured chunk edge length.\n    fn custom_sized_chunks_mesh_at_their_global_positions() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 1,
+            chunk_radius: 1,
+        };
+        let world = crate::world::generate_world(config);
+        let chunk = world.get_chunk(ChunkCoord::new(1, 0, 0)).unwrap();
+        let mesh = ChunkMesh::build(chunk, &world);
+
+        assert!(mesh.vertices.iter().all(|vertex| vertex.position[0] >= 8.0));
     }
 }

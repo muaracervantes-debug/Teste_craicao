@@ -1,6 +1,6 @@
 use super::{BlockId, BlockPos, ChunkCoord};
 
-/// Comprimento de cada eixo de um chunk. Mantido centralizado para permitir ajustes.
+/// Tamanho padrão mantido para os testes e para a configuração inicial.
 pub const CHUNK_SIZE: i32 = 16;
 pub const CHUNK_SIZE_USIZE: usize = CHUNK_SIZE as usize;
 pub const CHUNK_VOLUME: usize = CHUNK_SIZE_USIZE * CHUNK_SIZE_USIZE * CHUNK_SIZE_USIZE;
@@ -10,14 +10,24 @@ pub const CHUNK_VOLUME: usize = CHUNK_SIZE_USIZE * CHUNK_SIZE_USIZE * CHUNK_SIZE
 #[derive(Debug)]
 pub struct Chunk {
     coord: ChunkCoord,
+    size: i32,
     blocks: Box<[BlockId]>,
 }
 
 impl Chunk {
     pub fn new(coord: ChunkCoord) -> Self {
+        Self::new_with_size(coord, CHUNK_SIZE)
+    }
+
+    pub fn new_with_size(coord: ChunkCoord, size: i32) -> Self {
+        assert!(size > 0, "O tamanho do chunk deve ser positivo.");
+        let size_usize = size as usize;
+        let volume = size_usize * size_usize * size_usize;
+
         Self {
             coord,
-            blocks: vec![BlockId::Air; CHUNK_VOLUME].into_boxed_slice(),
+            size,
+            blocks: vec![BlockId::Air; volume].into_boxed_slice(),
         }
     }
 
@@ -27,37 +37,55 @@ impl Chunk {
     }
 
     #[inline]
+    pub const fn size(&self) -> i32 {
+        self.size
+    }
+
+    #[inline]
+    pub const fn size_usize(&self) -> usize {
+        self.size as usize
+    }
+
+    #[inline]
     pub fn get_local(&self, x: usize, y: usize, z: usize) -> BlockId {
-        if x >= CHUNK_SIZE_USIZE || y >= CHUNK_SIZE_USIZE || z >= CHUNK_SIZE_USIZE {
+        let size = self.size_usize();
+        if x >= size || y >= size || z >= size {
             return BlockId::Air;
         }
 
-        self.blocks[Self::index(x, y, z)]
+        self.blocks[Self::index_with_size(x, y, z, size)]
     }
 
     #[inline]
     pub fn set_local(&mut self, x: usize, y: usize, z: usize, block: BlockId) -> bool {
-        if x >= CHUNK_SIZE_USIZE || y >= CHUNK_SIZE_USIZE || z >= CHUNK_SIZE_USIZE {
+        let size = self.size_usize();
+        if x >= size || y >= size || z >= size {
             return false;
         }
 
-        let index = Self::index(x, y, z);
+        let index = Self::index_with_size(x, y, z, size);
         self.blocks[index] = block;
         true
     }
 
     #[inline]
     pub const fn index(x: usize, y: usize, z: usize) -> usize {
-        x + CHUNK_SIZE_USIZE * (z + CHUNK_SIZE_USIZE * y)
+        Self::index_with_size(x, y, z, CHUNK_SIZE_USIZE)
+    }
+
+    #[inline]
+    pub const fn index_with_size(x: usize, y: usize, z: usize, size: usize) -> usize {
+        x + size * (z + size * y)
     }
 
     pub fn fill_horizontal_layer(&mut self, local_y: usize, block: BlockId) {
-        if local_y >= CHUNK_SIZE_USIZE {
+        let size = self.size_usize();
+        if local_y >= size {
             return;
         }
 
-        for z in 0..CHUNK_SIZE_USIZE {
-            for x in 0..CHUNK_SIZE_USIZE {
+        for z in 0..size {
+            for x in 0..size {
                 self.set_local(x, local_y, z, block);
             }
         }
@@ -69,7 +97,7 @@ impl Chunk {
     }
 
     pub fn block_world_position(&self, x: usize, y: usize, z: usize) -> BlockPos {
-        let origin = self.coord.origin();
+        let origin = self.coord.origin_with_size(self.size);
         BlockPos::new(
             origin.x + x as i32,
             origin.y + y as i32,
@@ -87,6 +115,15 @@ mod tests {
         assert_eq!(Chunk::index(1, 0, 0), 1);
         assert_eq!(Chunk::index(0, 0, 1), CHUNK_SIZE_USIZE);
         assert_eq!(Chunk::index(0, 1, 0), CHUNK_SIZE_USIZE * CHUNK_SIZE_USIZE);
+    }
+
+    #[test]
+    fn dynamically_sized_chunk_uses_its_own_bounds() {
+        let mut chunk = Chunk::new_with_size(ChunkCoord::new(0, 0, 0), 8);
+        assert!(chunk.set_local(7, 7, 7, BlockId::Ground));
+        assert_eq!(chunk.get_local(7, 7, 7), BlockId::Ground);
+        assert!(!chunk.set_local(8, 0, 0, BlockId::Ground));
+        assert_eq!(chunk.memory_bytes(), 512);
     }
 
     #[test]

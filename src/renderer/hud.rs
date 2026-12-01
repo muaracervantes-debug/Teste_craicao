@@ -1,5 +1,119 @@
 use bytemuck::{Pod, Zeroable};
 
+#[derive(Clone, Debug)]
+pub struct MenuVisual {
+    pub layer_height: String,
+    pub chunk_size: String,
+    pub chunk_radius: String,
+    pub focused_field: usize,
+    pub total_chunks: u64,
+    pub solid_blocks: u64,
+    pub storage_mib: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuTarget {
+    Field(usize),
+    Apply,
+    Cancel,
+}
+
+#[derive(Clone, Copy)]
+struct Rect {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
+impl Rect {
+    fn contains(self, x: f64, y: f64) -> bool {
+        x >= self.x as f64
+            && y >= self.y as f64
+            && x < (self.x + self.width) as f64
+            && y < (self.y + self.height) as f64
+    }
+}
+
+struct MenuLayout {
+    panel: Rect,
+    fields: [Rect; 3],
+    apply: Rect,
+    cancel: Rect,
+    glyph_scale: f32,
+}
+
+fn menu_layout(width: u32, height: u32, scale_factor: f32) -> MenuLayout {
+    let glyph_scale = (2.0 * scale_factor).clamp(1.0, 4.0);
+    let screen_width = width as f32;
+    let screen_height = height as f32;
+    let panel_width = (420.0 * glyph_scale).min(screen_width * 0.92);
+    let panel_height = (250.0 * glyph_scale).min(screen_height * 0.92);
+    let panel = Rect {
+        x: (screen_width - panel_width) * 0.5,
+        y: (screen_height - panel_height) * 0.5,
+        width: panel_width,
+        height: panel_height,
+    };
+
+    let field_x = panel.x + panel.width - 88.0 * glyph_scale;
+    let field_width = 72.0 * glyph_scale;
+    let field_height = 20.0 * glyph_scale;
+    let fields = std::array::from_fn(|index| Rect {
+        x: field_x,
+        y: panel.y + (56.0 + index as f32 * 30.0) * glyph_scale,
+        width: field_width,
+        height: field_height,
+    });
+
+    let button_width = 68.0 * glyph_scale;
+    let button_height = 20.0 * glyph_scale;
+    let button_y = panel.y + 216.0 * glyph_scale;
+    let apply = Rect {
+        x: panel.x + panel.width * 0.5 - 76.0 * glyph_scale,
+        y: button_y,
+        width: button_width,
+        height: button_height,
+    };
+    let cancel = Rect {
+        x: panel.x + panel.width * 0.5 + 8.0 * glyph_scale,
+        y: button_y,
+        width: button_width,
+        height: button_height,
+    };
+
+    MenuLayout {
+        panel,
+        fields,
+        apply,
+        cancel,
+        glyph_scale,
+    }
+}
+
+pub fn menu_hit_test(
+    width: u32,
+    height: u32,
+    scale_factor: f32,
+    x: f64,
+    y: f64,
+) -> Option<MenuTarget> {
+    let layout = menu_layout(width, height, scale_factor);
+    for (index, rect) in layout.fields.iter().enumerate() {
+        if rect.contains(x, y) {
+            return Some(MenuTarget::Field(index));
+        }
+    }
+    if layout.apply.contains(x, y) {
+        return Some(MenuTarget::Apply);
+    }
+    if layout.cancel.contains(x, y) {
+        return Some(MenuTarget::Cancel);
+    }
+    None
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct HudVertex {
@@ -77,12 +191,13 @@ impl HudOverlay {
         height: u32,
         scale_factor: f32,
         lines: &[String],
+        menu: Option<&MenuVisual>,
     ) {
         if width == 0 || height == 0 || lines.is_empty() {
             return;
         }
 
-        let vertices = build_hud_vertices(width, height, scale_factor, lines);
+        let vertices = build_hud_vertices(width, height, scale_factor, lines, menu);
         if vertices.is_empty() {
             return;
         }
@@ -129,6 +244,7 @@ fn build_hud_vertices(
     height: u32,
     scale_factor: f32,
     lines: &[String],
+    menu: Option<&MenuVisual>,
 ) -> Vec<HudVertex> {
     let width_f = width as f32;
     let height_f = height as f32;
@@ -175,7 +291,6 @@ fn build_hud_vertices(
 
             for (row_index, row_bits) in glyph.iter().enumerate() {
                 for column_index in 0..5 {
-                    let mask = 1 << (4 - column_index);
                     if *row_bits & (1_u8 << (4 - column_index)) != 0 {
                         push_rect(
                             &mut vertices,
@@ -193,7 +308,222 @@ fn build_hud_vertices(
         }
     }
 
+    if let Some(menu) = menu {
+        draw_menu(&mut vertices, width_f, height_f, scale_factor, menu);
+    }
+
     vertices
+}
+
+fn draw_menu(
+    vertices: &mut Vec<HudVertex>,
+    screen_width: f32,
+    screen_height: f32,
+    scale_factor: f32,
+    menu: &MenuVisual,
+) {
+    let layout = menu_layout(
+        screen_width as u32,
+        screen_height as u32,
+        scale_factor,
+    );
+    let panel = layout.panel;
+    let scale = layout.glyph_scale;
+
+    push_rect(
+        vertices,
+        panel.x,
+        panel.y,
+        panel.width,
+        panel.height,
+        screen_width,
+        screen_height,
+        [0.93, 0.95, 0.96, 0.99],
+    );
+    let border = 2.0 * scale;
+    push_rect(vertices, panel.x, panel.y, panel.width, border, screen_width, screen_height, [0.08, 0.10, 0.12, 1.0]);
+    push_rect(vertices, panel.x, panel.y + panel.height - border, panel.width, border, screen_width, screen_height, [0.08, 0.10, 0.12, 1.0]);
+    push_rect(vertices, panel.x, panel.y, border, panel.height, screen_width, screen_height, [0.08, 0.10, 0.12, 1.0]);
+    push_rect(vertices, panel.x + panel.width - border, panel.y, border, panel.height, screen_width, screen_height, [0.08, 0.10, 0.12, 1.0]);
+
+    let text_x = panel.x + 14.0 * scale;
+    push_text(vertices, text_x, panel.y + 12.0 * scale, scale, "WORLD CONFIGURATION - PAUSED", screen_width, screen_height, [0.02, 0.03, 0.04, 1.0]);
+    push_text(vertices, text_x, panel.y + 31.0 * scale, scale, "TYPE VALUES. ENTER = APPLY. ESC = RESUME", screen_width, screen_height, [0.12, 0.15, 0.17, 1.0]);
+
+    let labels = [
+        "LAYER HEIGHT (BLOCKS):",
+        "CHUNK SIZE (EACH AXIS):",
+        "CHUNK RADIUS (CHUNKS):",
+    ];
+    let values = [&menu.layer_height, &menu.chunk_size, &menu.chunk_radius];
+
+    for index in 0..3 {
+        let field = layout.fields[index];
+        let focused = index == menu.focused_field;
+        push_text(
+            vertices,
+            text_x,
+            field.y + 6.0 * scale,
+            scale,
+            labels[index],
+            screen_width,
+            screen_height,
+            [0.02, 0.03, 0.04, 1.0],
+        );
+
+        push_rect(
+            vertices,
+            field.x,
+            field.y,
+            field.width,
+            field.height,
+            screen_width,
+            screen_height,
+            [1.0, 1.0, 1.0, 1.0],
+        );
+        let field_border = if focused { [0.05, 0.18, 0.43, 1.0] } else { [0.35, 0.38, 0.40, 1.0] };
+        let thickness = if focused { 2.0 * scale } else { scale };
+        push_rect(vertices, field.x, field.y, field.width, thickness, screen_width, screen_height, field_border);
+        push_rect(vertices, field.x, field.y + field.height - thickness, field.width, thickness, screen_width, screen_height, field_border);
+        push_rect(vertices, field.x, field.y, thickness, field.height, screen_width, screen_height, field_border);
+        push_rect(vertices, field.x + field.width - thickness, field.y, thickness, field.height, screen_width, screen_height, field_border);
+
+        let value = if focused {
+            format!("{}_", values[index])
+        } else {
+            values[index].clone()
+        };
+        push_text(
+            vertices,
+            field.x + 6.0 * scale,
+            field.y + 6.0 * scale,
+            scale,
+            &value,
+            screen_width,
+            screen_height,
+            [0.02, 0.03, 0.04, 1.0],
+        );
+    }
+
+    push_text(
+        vertices,
+        text_x,
+        panel.y + 158.0 * scale,
+        scale,
+        &format!("TOTAL CHUNKS: {}", menu.total_chunks),
+        screen_width,
+        screen_height,
+        [0.02, 0.03, 0.04, 1.0],
+    );
+    push_text(
+        vertices,
+        text_x,
+        panel.y + 174.0 * scale,
+        scale,
+        &format!("SOLID BLOCKS: {}", menu.solid_blocks),
+        screen_width,
+        screen_height,
+        [0.02, 0.03, 0.04, 1.0],
+    );
+    push_text(
+        vertices,
+        text_x,
+        panel.y + 190.0 * scale,
+        scale,
+        &format!("BLOCK STORAGE: {} MIB EST", menu.storage_mib),
+        screen_width,
+        screen_height,
+        [0.02, 0.03, 0.04, 1.0],
+    );
+
+    if let Some(error) = &menu.error {
+        let error_text: String = error.chars().take(55).collect();
+        push_text(
+            vertices,
+            text_x,
+            panel.y + 205.0 * scale,
+            scale,
+            &error_text,
+            screen_width,
+            screen_height,
+            [0.65, 0.04, 0.04, 1.0],
+        );
+    }
+
+    push_rect(
+        vertices,
+        layout.apply.x,
+        layout.apply.y,
+        layout.apply.width,
+        layout.apply.height,
+        screen_width,
+        screen_height,
+        [0.16, 0.32, 0.47, 1.0],
+    );
+    push_text(
+        vertices,
+        layout.apply.x + 12.0 * scale,
+        layout.apply.y + 6.0 * scale,
+        scale,
+        "APPLY",
+        screen_width,
+        screen_height,
+        [1.0, 1.0, 1.0, 1.0],
+    );
+
+    push_rect(
+        vertices,
+        layout.cancel.x,
+        layout.cancel.y,
+        layout.cancel.width,
+        layout.cancel.height,
+        screen_width,
+        screen_height,
+        [0.72, 0.74, 0.76, 1.0],
+    );
+    push_text(
+        vertices,
+        layout.cancel.x + 7.0 * scale,
+        layout.cancel.y + 6.0 * scale,
+        scale,
+        "CANCEL",
+        screen_width,
+        screen_height,
+        [0.02, 0.03, 0.04, 1.0],
+    );
+}
+
+fn push_text(
+    vertices: &mut Vec<HudVertex>,
+    x: f32,
+    y: f32,
+    scale: f32,
+    text: &str,
+    screen_width: f32,
+    screen_height: f32,
+    color: [f32; 4],
+) {
+    for (character_index, character) in text.chars().enumerate() {
+        let glyph = glyph_rows(character);
+        let character_x = x + character_index as f32 * 6.0 * scale;
+
+        for (row_index, row_bits) in glyph.iter().enumerate() {
+            for column_index in 0..5 {
+                if *row_bits & (1_u8 << (4 - column_index)) != 0 {
+                    push_rect(
+                        vertices,
+                        character_x + column_index as f32 * scale,
+                        y + row_index as f32 * scale,
+                        scale,
+                        scale,
+                        screen_width,
+                        screen_height,
+                        color,
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn push_rect(

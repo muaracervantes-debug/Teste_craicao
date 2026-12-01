@@ -197,6 +197,13 @@ impl Renderer {
         }
     }
 
+    /// Descarta todas as malhas do mundo anterior antes de reconstruir o terreno.
+    pub fn clear_chunks(&mut self) {
+        self.chunks.clear();
+        self.triangle_count = 0;
+        self.gpu_memory_bytes = 0;
+    }
+
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
     }
@@ -221,6 +228,7 @@ impl Renderer {
         window: &Window,
         view_projection: Mat4,
         hud_lines: &[String],
+        menu: Option<&super::hud::MenuVisual>,
         scale_factor: f32,
     ) {
         let camera_uniform = CameraUniform {
@@ -283,6 +291,7 @@ impl Renderer {
             window_size.height,
             scale_factor,
             hud_lines,
+            menu,
         );
 
         queue.submit([encoder.finish()]);

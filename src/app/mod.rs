@@ -11,8 +11,8 @@ use std::{
 use sysinfo::{ProcessesToUpdate, System};
 use winit::{
     application::ApplicationHandler,
-    dpi::PhysicalSize,
-    event::{ElementState, MouseScrollDelta, WindowEvent},
+    dpi::{PhysicalPosition, PhysicalSize},
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, OwnedDisplayHandle},
     keyboard::{KeyCode, PhysicalKey},
     window::{Window, WindowId},
@@ -22,12 +22,111 @@ use crate::{
     debug::window_title,
     logging,
     mesh::ChunkMesh,
-    renderer::{OrbitCamera, Renderer},
-    world::{World, generate_flat_world},
+    renderer::{menu_hit_test, MenuTarget, MenuVisual, OrbitCamera, Renderer},
+    world::{
+        World, WorldConfig, MAX_CHUNK_RADIUS, generate_world,
+    },
 };
 
-const INITIAL_CHUNK_RADIUS: i32 = 4;
 const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Debug)]
+struct WorldSettingsMenu {
+    layer_height: String,
+    chunk_size: String,
+    chunk_radius: String,
+    focused_field: usize,
+    error: Option<String>,
+}
+
+impl WorldSettingsMenu {
+    fn from_config(config: WorldConfig) -> Self {
+        Self {
+            layer_height: config.layer_height.to_string(),
+            chunk_size: config.chunk_size.to_string(),
+            chunk_radius: config.chunk_radius.to_string(),
+            focused_field: 0,
+            error: None,
+        }
+    }
+
+    fn parse_config(&self) -> Result<WorldConfig, String> {
+        let layer_height = self
+            .layer_height
+            .parse::<i32>()
+            .map_err(|_| "LAYER HEIGHT INVALIDO. DIGITE UM NUMERO.".to_owned())?;
+        let chunk_size = self
+            .chunk_size
+            .parse::<i32>()
+            .map_err(|_| "CHUNK SIZE INVALIDO. DIGITE UM NUMERO.".to_owned())?;
+        let chunk_radius = self
+            .chunk_radius
+            .parse::<i32>()
+            .map_err(|_| "CHUNK RADIUS INVALIDO. DIGITE UM NUMERO.".to_owned())?;
+
+        Ok(WorldConfig {
+            chunk_size,
+            layer_height,
+            chunk_radius,
+        })
+    }
+
+    fn visual(&self) -> MenuVisual {
+        let preview = self.parse_config().ok();
+        let (total_chunks, solid_blocks, storage_mib) = match preview {
+            Some(config) => (
+                config.total_chunk_count(),
+                config.solid_block_count(),
+                config.estimated_storage_bytes().div_ceil(1024 * 1024),
+            ),
+            None => (0, 0, 0),
+        };
+
+        MenuVisual {
+            layer_height: self.layer_height.clone(),
+            chunk_size: self.chunk_size.clone(),
+            chunk_radius: self.chunk_radius.clone(),
+            focused_field: self.focused_field,
+            total_chunks,
+            solid_blocks,
+            storage_mib,
+            error: self.error.clone(),
+        }
+    }
+
+    fn focused_value_mut(&mut self) -> &mut String {
+        match self.focused_field {
+            0 => &mut self.layer_height,
+            1 => &mut self.chunk_size,
+            _ => &mut self.chunk_radius,
+        }
+    }
+
+    fn focus_next(&mut self) {
+        self.focused_field = (self.focused_field + 1) % 3;
+        self.error = None;
+    }
+
+    fn append_digits(&mut self, text: &str) {
+        let value = self.focused_value_mut();
+        for character in text.chars() {
+            if character.is_ascii_digit() && value.len() < 4 {
+                value.push(character);
+            }
+        }
+        self.error = None;
+    }
+
+    fn backspace(&mut self) {
+        self.focused_value_mut().pop();
+        self.error = None;
+    }
+
+    fn clear_focused_value(&mut self) {
+        self.focused_value_mut().clear();
+        self.error = None;
+    }
+}
 
 struct State {
     instance: wgpu::Instance,
@@ -54,7 +153,9 @@ struct State {
     used_memory_bytes: u64,
     total_memory_bytes: u64,
     process_memory_bytes: u64,
-    paused: bool,
+    config: WorldConfig,
+    menu: Option<WorldSettingsMenu>,
+    cursor_position: PhysicalPosition<f64>,
 }
 
 impl State {
@@ -128,11 +229,18 @@ impl State {
         let chunk_radius = std::env::var("CHUNK_RADIUS")
             .ok()
             .and_then(|value| value.parse::<i32>().ok())
-            .unwrap_or(INITIAL_CHUNK_RADIUS)
-            .clamp(0, 32);
-        logging::info(format!("Gerando mundo; raio de chunks: {chunk_radius}."));
+            .unwrap_or(4)
+            .clamp(0, MAX_CHUNK_RADIUS);
+        let config = WorldConfig {
+            chunk_radius,
+            ..WorldConfig::default()
+        };
+        logging::info(format!(
+            "Gerando mundo: raio {}, chunk {} e altura {}.",
+            config.chunk_radius, config.chunk_size, config.layer_height
+        ));
         let generation_started = Instant::now();
-        let world = generate_flat_world(chunk_radius);
+        let world = generate_world(config);
         let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
         logging::info(format!(
@@ -197,7 +305,9 @@ impl State {
             used_memory_bytes,
             total_memory_bytes,
             process_memory_bytes,
-            paused: false,
+            config,
+            menu: None,
+            cursor_position: PhysicalPosition::new(0.0, 0.0),
         };
 
         logging::info("Configurando superfície de renderização.");
@@ -276,7 +386,7 @@ impl State {
     }
 
     fn zoom_from_scroll(&mut self, delta: MouseScrollDelta) {
-        if self.paused {
+        if self.menu.is_some() {
             return;
         }
 
@@ -337,11 +447,139 @@ impl State {
             ),
         ];
 
-        if self.paused {
-            lines.push("PAUSED - PRESS ESC TO RESUME".to_owned());
+        if self.menu.is_some() {
+            lines.push("SIMULATION PAUSED - ESC TO RESUME".to_owned());
         }
 
         lines
+    }
+
+    fn open_menu(&mut self) {
+        self.input.clear();
+        self.menu = Some(WorldSettingsMenu::from_config(self.config));
+        self.last_frame = Instant::now();
+        logging::info("Simulacao pausada; menu de configuracao aberto.");
+    }
+
+    fn close_menu(&mut self) {
+        self.menu = None;
+        self.input.clear();
+        self.last_frame = Instant::now();
+        logging::info("Menu fechado; simulacao retomada.");
+    }
+
+    fn handle_menu_key(&mut self, code: KeyCode, text: Option<&str>) {
+        match code {
+            KeyCode::Tab => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.focus_next();
+                }
+            }
+            KeyCode::Backspace => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.backspace();
+                }
+            }
+            KeyCode::Delete => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.clear_focused_value();
+                }
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => self.apply_menu_settings(),
+            _ => {
+                if let (Some(menu), Some(text)) = (self.menu.as_mut(), text) {
+                    menu.append_digits(text);
+                }
+            }
+        }
+    }
+
+    fn handle_menu_click(&mut self, target: Option<MenuTarget>) {
+        match target {
+            Some(MenuTarget::Field(index)) => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.focused_field = index;
+                    menu.error = None;
+                }
+            }
+            Some(MenuTarget::Apply) => self.apply_menu_settings(),
+            Some(MenuTarget::Cancel) => self.close_menu(),
+            None => {}
+        }
+    }
+
+    fn apply_menu_settings(&mut self) {
+        let Some(menu) = self.menu.as_ref() else {
+            return;
+        };
+
+        let config = match menu.parse_config() {
+            Ok(config) => config,
+            Err(error) => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.error = Some(error);
+                }
+                return;
+            }
+        };
+
+        if let Err(error) = config.validate() {
+            if let Some(menu) = self.menu.as_mut() {
+                menu.error = Some(error);
+            }
+            return;
+        }
+
+        logging::info(format!(
+            "Reconstruindo mundo: raio {}, chunk {}, altura {}.",
+            config.chunk_radius, config.chunk_size, config.layer_height
+        ));
+
+        // Libera primeiro os buffers e os dados antigos para reduzir o pico de memória.
+        self.renderer.clear_chunks();
+        let old_world = std::mem::replace(&mut self.world, World::empty(config));
+        drop(old_world);
+
+        let generation_started = Instant::now();
+        self.world = generate_world(config);
+        let generation_time = generation_started.elapsed();
+
+        let meshing_started = Instant::now();
+        let mut triangles = 0usize;
+        let mut mesh_cpu_bytes = 0usize;
+        let mut upload_time = Duration::ZERO;
+
+        for chunk in self.world.chunks() {
+            let mesh = ChunkMesh::build(chunk, &self.world);
+            triangles += mesh.triangle_count();
+            mesh_cpu_bytes += mesh.vertices.len() * std::mem::size_of::<crate::mesh::Vertex>()
+                + mesh.indices.len() * std::mem::size_of::<u32>();
+
+            let upload_started = Instant::now();
+            self.renderer.upload_chunk(&self.device, chunk.coord(), &mesh);
+            upload_time += upload_started.elapsed();
+        }
+
+        let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
+        self.config = config;
+
+        if let Some(menu) = self.menu.as_mut() {
+            *menu = WorldSettingsMenu::from_config(config);
+        }
+
+        logging::info(format!(
+            "Novo mundo pronto: {} chunks; geracao {:.2} ms; malhas {:.2} ms; upload {:.2} ms; {} triangulos; malhas CPU {} bytes; buffers GPU {} bytes.",
+            self.world.chunk_count(),
+            generation_time.as_secs_f64() * 1000.0,
+            meshing_time.as_secs_f64() * 1000.0,
+            upload_time.as_secs_f64() * 1000.0,
+            triangles,
+            mesh_cpu_bytes,
+            self.renderer.gpu_memory_bytes(),
+        ));
+
+        self.update_window_title(self.fps);
+        self.window.request_redraw();
     }
 
     fn update_and_render(&mut self) {
@@ -353,7 +591,7 @@ impl State {
         self.last_frame = now;
         self.last_frame_ms = delta_seconds * 1_000.0;
 
-        if !self.paused {
+        if self.menu.is_none() {
             self.camera.update(&self.input, delta_seconds);
         }
         self.refresh_system_metrics(now);
@@ -417,6 +655,7 @@ impl State {
             .camera
             .view_projection(self.size.width, self.size.height);
         let hud_lines = self.hud_lines();
+        let menu_visual = self.menu.as_ref().map(WorldSettingsMenu::visual);
 
         self.renderer.draw(
             &self.device,
@@ -426,6 +665,7 @@ impl State {
             &self.window,
             view_projection,
             &hud_lines,
+            menu_visual.as_ref(),
             self.window.scale_factor() as f32,
         );
     }
@@ -496,18 +736,41 @@ impl ApplicationHandler for App {
                     let pressed = event.state == ElementState::Pressed;
 
                     if code == KeyCode::Escape && pressed && !event.repeat {
-                        state.paused = !state.paused;
-                        state.input.clear();
-                        state.last_frame = Instant::now();
-                        logging::info(if state.paused {
-                            "Simulação pausada pela tecla Escape."
+                        if state.menu.is_some() {
+                            state.close_menu();
                         } else {
-                            "Simulação retomada pela tecla Escape."
-                        });
+                            state.open_menu();
+                        }
                         state.window.request_redraw();
-                    } else if !state.paused && code != KeyCode::Escape {
+                    } else if state.menu.is_some() {
+                        if pressed {
+                            state.handle_menu_key(code, event.text.as_deref());
+                            state.window.request_redraw();
+                        }
+                    } else {
                         state.input.set_key(code, pressed);
                     }
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                state.cursor_position = position;
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                if state.menu.is_some() {
+                    let size = state.window.inner_size();
+                    let target = menu_hit_test(
+                        size.width,
+                        size.height,
+                        state.window.scale_factor() as f32,
+                        state.cursor_position.x,
+                        state.cursor_position.y,
+                    );
+                    state.handle_menu_click(target);
+                    state.window.request_redraw();
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => state.zoom_from_scroll(delta),

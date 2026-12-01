@@ -14,10 +14,14 @@ impl ChunkCoord {
     }
 
     pub fn origin(self) -> BlockPos {
+        self.origin_with_size(CHUNK_SIZE)
+    }
+
+    pub fn origin_with_size(self, chunk_size: i32) -> BlockPos {
         BlockPos::new(
-            self.x * CHUNK_SIZE,
-            self.y * CHUNK_SIZE,
-            self.z * CHUNK_SIZE,
+            self.x * chunk_size,
+            self.y * chunk_size,
+            self.z * chunk_size,
         )
     }
 }
@@ -38,20 +42,30 @@ impl BlockPos {
     /// Calcula o chunk usando divisão euclidiana, inclusive para posições negativas.
     #[inline]
     pub fn chunk_coord(self) -> ChunkCoord {
+        self.chunk_coord_with_size(CHUNK_SIZE)
+    }
+
+    #[inline]
+    pub fn chunk_coord_with_size(self, chunk_size: i32) -> ChunkCoord {
         ChunkCoord::new(
-            self.x.div_euclid(CHUNK_SIZE),
-            self.y.div_euclid(CHUNK_SIZE),
-            self.z.div_euclid(CHUNK_SIZE),
+            self.x.div_euclid(chunk_size),
+            self.y.div_euclid(chunk_size),
+            self.z.div_euclid(chunk_size),
         )
     }
 
     /// Retorna coordenadas locais no intervalo 0..CHUNK_SIZE.
     #[inline]
     pub fn local_coords(self) -> [usize; 3] {
+        self.local_coords_with_size(CHUNK_SIZE)
+    }
+
+    #[inline]
+    pub fn local_coords_with_size(self, chunk_size: i32) -> [usize; 3] {
         [
-            self.x.rem_euclid(CHUNK_SIZE) as usize,
-            self.y.rem_euclid(CHUNK_SIZE) as usize,
-            self.z.rem_euclid(CHUNK_SIZE) as usize,
+            self.x.rem_euclid(chunk_size) as usize,
+            self.y.rem_euclid(chunk_size) as usize,
+            self.z.rem_euclid(chunk_size) as usize,
         ]
     }
 
@@ -71,6 +85,17 @@ mod tests {
 
         assert_eq!(position.chunk_coord(), ChunkCoord::new(1, 2, 2));
         assert_eq!(position.local_coords(), [1, 0, 15]);
+    }
+
+    #[test]
+    fn custom_chunk_size_maps_positions_correctly() {
+        let position = BlockPos::new(17, 9, 23);
+
+        assert_eq!(
+            position.chunk_coord_with_size(8),
+            ChunkCoord::new(2, 1, 2)
+        );
+        assert_eq!(position.local_coords_with_size(8), [1, 1, 7]);
     }
 
     #[test]

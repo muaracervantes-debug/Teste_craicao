@@ -96,6 +96,49 @@ impl Chunk {
         self.blocks.len() * std::mem::size_of::<BlockId>()
     }
 
+    /// Converte os identificadores compactos em bytes para persistência.
+    pub fn block_bytes(&self) -> Vec<u8> {
+        self.blocks.iter().map(|block| *block as u8).collect()
+    }
+
+    /// Reconstrói um chunk validando tamanho e todos os identificadores de bloco.
+    pub fn from_block_bytes(
+        coord: ChunkCoord,
+        size: i32,
+        bytes: &[u8],
+    ) -> Result<Self, String> {
+        if size <= 0 {
+            return Err("Tamanho de chunk inválido no arquivo.".to_owned());
+        }
+
+        let size_usize = size as usize;
+        let expected_len = size_usize
+            .checked_mul(size_usize)
+            .and_then(|volume| volume.checked_mul(size_usize))
+            .ok_or_else(|| "Volume de chunk excede o limite numérico.".to_owned())?;
+
+        if bytes.len() != expected_len {
+            return Err(format!(
+                "Volume de dados incompatível: esperado {expected_len}, recebido {}.",
+                bytes.len()
+            ));
+        }
+
+        let mut blocks = Vec::with_capacity(expected_len);
+        for (index, &value) in bytes.iter().enumerate() {
+            let block = BlockId::from_u8(value)
+                .ok_or_else(|| format!("Identificador de bloco desconhecido: {value}."))?;
+            blocks.push(block);
+            debug_assert!(index < expected_len);
+        }
+
+        Ok(Self {
+            coord,
+            size,
+            blocks: blocks.into_boxed_slice(),
+        })
+    }
+
     pub fn block_world_position(&self, x: usize, y: usize, z: usize) -> BlockPos {
         let origin = self.coord.origin_with_size(self.size);
         BlockPos::new(

@@ -2,6 +2,7 @@ mod block;
 mod chunk;
 mod coordinates;
 mod generator;
+mod persistence;
 mod streamer;
 
 pub use block::BlockId;
@@ -11,6 +12,7 @@ pub use generator::{
     TerrainMode, generate_chunk, generate_flat_world, generate_world, generate_world_around,
     generate_world_with_mode,
 };
+pub use persistence::ChunkStore;
 pub use streamer::{ChunkWorkerPool, GeneratedChunk};
 
 use std::collections::HashMap;

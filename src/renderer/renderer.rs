@@ -8,7 +8,7 @@ use winit::window::Window;
 use super::hud::HudOverlay;
 use crate::{
     mesh::{ChunkMesh, Vertex},
-    world::ChunkCoord,
+    world::{ChunkCoord, WorldConfig},
 };
 
 struct GpuChunk {
@@ -56,6 +56,10 @@ impl DepthTarget {
 /// Recursos gráficos compartilhados e malhas enviadas à GPU.
 pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
+    border_pipeline: wgpu::RenderPipeline,
+    border_buffer: Option<wgpu::Buffer>,
+    border_vertex_count: u32,
+    border_memory_bytes: usize,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     depth: DepthTarget,
@@ -149,8 +153,48 @@ impl Renderer {
             cache: None,
         });
 
+        let border_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("chunk-world-borders-pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(Vertex::layout())],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: surface_format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         Self {
             pipeline,
+            border_pipeline,
+            border_buffer: None,
+            border_vertex_count: 0,
+            border_memory_bytes: 0,
             camera_buffer,
             camera_bind_group,
             depth: DepthTarget::new(device, width, height),
@@ -191,6 +235,24 @@ impl Renderer {
         );
     }
 
+    /// Cria uma única malha de linhas para a grade tridimensional dos chunks.
+    /// As linhas são armazenadas em um buffer compartilhado e desenhadas em uma chamada.
+    pub fn set_chunk_borders(&mut self, device: &wgpu::Device, config: WorldConfig) {
+        let vertices = build_chunk_border_vertices(config);
+        self.border_vertex_count = vertices.len() as u32;
+        self.border_memory_bytes = std::mem::size_of_val(vertices.as_slice());
+
+        self.border_buffer = if vertices.is_empty() {
+            None
+        } else {
+            Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("chunk-world-borders-vertices"),
+                contents: bytemuck::cast_slice(&vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            }))
+        };
+    }
+
     pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
         if width > 0 && height > 0 {
             self.depth = DepthTarget::new(device, width, height);
@@ -202,6 +264,9 @@ impl Renderer {
         self.chunks.clear();
         self.triangle_count = 0;
         self.gpu_memory_bytes = 0;
+        self.border_buffer = None;
+        self.border_vertex_count = 0;
+        self.border_memory_bytes = 0;
     }
 
     pub fn chunk_count(&self) -> usize {
@@ -212,10 +277,10 @@ impl Renderer {
         self.triangle_count
     }
 
-    /// Soma dos tamanhos dos buffers de vértices e índices enviados à GPU.
+    /// Estimativa dos buffers de geometria de terreno e das bordas enviados à GPU.
     /// Não inclui alocação interna, alinhamento ou recursos auxiliares do driver.
     pub fn gpu_memory_bytes(&self) -> usize {
-        self.gpu_memory_bytes
+        self.gpu_memory_bytes + self.border_memory_bytes
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -279,6 +344,13 @@ impl Renderer {
                     .set_index_buffer(chunk.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
             }
+
+            if let Some(border_buffer) = &self.border_buffer {
+                render_pass.set_pipeline(&self.border_pipeline);
+                render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                render_pass.set_vertex_buffer(0, border_buffer.slice(..));
+                render_pass.draw(0..self.border_vertex_count, 0..1);
+            }
         }
 
         let window_size = window.inner_size();
@@ -297,5 +369,81 @@ impl Renderer {
         queue.submit([encoder.finish()]);
         window.pre_present_notify();
         queue.present(surface_texture);
+    }
+}
+
+
+fn build_chunk_border_vertices(config: WorldConfig) -> Vec<Vertex> {
+    let chunk_size = config.chunk_size;
+    let side_chunks = config.chunk_radius * 2 + 1;
+    let vertical_chunks = config.vertical_chunk_count() as i32;
+
+    let min_x = -config.chunk_radius * chunk_size;
+    let max_x = (config.chunk_radius + 1) * chunk_size;
+    let min_z = min_x;
+    let max_z = max_x;
+    let min_y = 0;
+    let max_y = vertical_chunks * chunk_size;
+    let color = [1.0, 0.72, 0.16];
+    let mut vertices = Vec::new();
+
+    // Arestas verticais em cada interseção da grade X/Z.
+    for grid_x in 0..=side_chunks {
+        let x = (min_x + grid_x * chunk_size) as f32;
+        for grid_z in 0..=side_chunks {
+            let z = (min_z + grid_z * chunk_size) as f32;
+            vertices.push(Vertex::new([x, min_y as f32, z], color));
+            vertices.push(Vertex::new([x, max_y as f32, z], color));
+        }
+    }
+
+    // Linhas horizontais em cada plano que separa camadas verticais de chunks.
+    for grid_y in 0..=vertical_chunks {
+        let y = (grid_y * chunk_size) as f32;
+
+        for grid_z in 0..=side_chunks {
+            let z = (min_z + grid_z * chunk_size) as f32;
+            vertices.push(Vertex::new([min_x as f32, y, z], color));
+            vertices.push(Vertex::new([max_x as f32, y, z], color));
+        }
+
+        for grid_x in 0..=side_chunks {
+            let x = (min_x + grid_x * chunk_size) as f32;
+            vertices.push(Vertex::new([x, y, min_z as f32], color));
+            vertices.push(Vertex::new([x, y, max_z as f32], color));
+        }
+    }
+
+    vertices
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+    use crate::world::WorldConfig;
+
+    #[test]
+    fn default_world_border_grid_has_expected_line_count() {
+        let vertices = build_chunk_border_vertices(WorldConfig::default());
+
+        // 100 arestas verticais + 40 arestas horizontais, com dois vértices por linha.
+        assert_eq!(vertices.len(), 280);
+        assert_eq!(vertices.len() % 2, 0);
+    }
+
+    #[test]
+    fn border_grid_covers_all_vertical_chunk_layers() {
+        let config = WorldConfig {
+            chunk_size: 4,
+            layer_height: 9,
+            chunk_radius: 1,
+        };
+        let vertices = build_chunk_border_vertices(config);
+
+        // 16 linhas verticais e 32 linhas horizontais, cada uma com dois extremos.
+        assert_eq!(vertices.len(), 96);
+        assert!(vertices.iter().any(|vertex| vertex.position[1] == 12.0));
+        assert!(vertices.iter().any(|vertex| vertex.position[0] == -4.0));
+        assert!(vertices.iter().any(|vertex| vertex.position[0] == 8.0));
     }
 }

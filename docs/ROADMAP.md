@@ -20,7 +20,7 @@
 - [x] Permitir alterar o raio do mundo pela variável de ambiente `CHUNK_RADIUS`.
 - [x] Gerar executável Windows x64 e publicá-lo como artefato do GitHub Actions.
 - [ ] Validar visualmente no Windows com GPU integrada e dedicada.
-- [ ] Adicionar visualização explícita das bordas dos chunks.
+- [x] Adicionar visualização explícita das bordas dos chunks.
 - [ ] Comparar resultados de benchmark em diferentes áreas e registrar os dados.
 
 ## Evolução posterior

@@ -277,6 +277,13 @@ impl State {
         }
         let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
         let world_cpu_bytes = world.memory_bytes();
+        let borders_started = Instant::now();
+        renderer.set_chunk_borders(&device, config);
+        let borders_time = borders_started.elapsed();
+        logging::info(format!(
+            "Grade de bordas dos chunks criada em {:.3} ms.",
+            borders_time.as_secs_f64() * 1000.0
+        ));
 
         logging::info("Inicializando coleta de métricas do sistema.");
         let mut system = System::new();
@@ -576,12 +583,19 @@ impl State {
         }
 
         let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
+        let borders_started = Instant::now();
+        self.renderer.set_chunk_borders(&self.device, config);
+        let borders_time = borders_started.elapsed();
         self.config = config;
 
         if let Some(menu) = self.menu.as_mut() {
             *menu = WorldSettingsMenu::from_config(config);
         }
 
+        logging::info(format!(
+            "Grade de bordas reconstruida em {:.2} ms.",
+            borders_time.as_secs_f64() * 1000.0
+        ));
         logging::info(format!(
             "Novo mundo pronto: {} chunks; geracao {:.2} ms; malhas {:.2} ms; upload {:.2} ms; {} triangulos; malhas CPU {} bytes; buffers GPU {} bytes.",
             self.world.chunk_count(),

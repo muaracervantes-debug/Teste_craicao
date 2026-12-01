@@ -26,9 +26,8 @@ use crate::{
     mesh::{ChunkMesh, MeshingMode},
     renderer::{MenuTarget, MenuVisual, OrbitCamera, Renderer, menu_hit_test},
     world::{
-        ChunkCoord, ChunkStore, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World,
-        WorldConfig, WorldSettingsSnapshot, generate_chunk, load_world_settings,
-        save_world_settings,
+        ChunkCoord, ChunkStore, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig,
+        WorldSettingsSnapshot, generate_chunk, load_world_settings, save_world_settings,
     },
 };
 
@@ -320,8 +319,13 @@ impl State {
         }
         let stream_center = camera.target_chunk(config.chunk_size);
         let generation_started = Instant::now();
-        let (world, restored_chunks, invalid_saved_chunks) =
-            load_or_generate_region(config, stream_center, terrain_mode, terrain_seed, &chunk_store);
+        let (world, restored_chunks, invalid_saved_chunks) = load_or_generate_region(
+            config,
+            stream_center,
+            terrain_mode,
+            terrain_seed,
+            &chunk_store,
+        );
         let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
         logging::info(format!(
@@ -803,10 +807,7 @@ impl State {
 
         for coord in to_unload {
             if let Some(chunk) = self.world.remove_chunk(coord) {
-                match self
-                    .streamer
-                    .request_save(self.chunk_store.clone(), chunk)
-                {
+                match self.streamer.request_save(self.chunk_store.clone(), chunk) {
                     Ok(()) => {}
                     Err(chunk) => {
                         if let Err(error) = self.chunk_store.save_chunk(&chunk) {
@@ -1085,7 +1086,6 @@ impl ApplicationHandler for App {
         }
     }
 }
-
 
 fn world_save_root() -> PathBuf {
     if let Some(path) = std::env::var_os("WORLD_SAVE_DIR") {

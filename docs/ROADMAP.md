@@ -1,6 +1,6 @@
 # Roadmap do protótipo
 
-## Entrega atual — Mundo plano estático
+## Funcionalidades implementadas
 
 - [x] Projeto Rust com winit, wgpu e glam.
 - [x] Janela e inicialização do renderer.
@@ -26,10 +26,11 @@
 ## Evolução posterior
 
 - [x] Implementar Greedy Meshing experimental e testes de equivalência estrutural.
-- [ ] Gerenciamento de chunks em regiões maiores.
+- [x] Gerenciamento de uma região de chunks centrada na câmera, com carregamento/descarregamento dinâmico.
 - [x] Carregamento e descarregamento dinâmico ao redor da câmera, com raio configurável.
 - [x] Geração de dados CPU em pool fixo de workers com fila de solicitações/resultados e descarte de resultados obsoletos.
-- [ ] Persistência das alterações.
+- [x] Persistência em arquivos versionados por chunk, com validação de cabeçalho/checksum e restauração de configuração/centro da região.
 - [x] Terreno com diferentes alturas por heightmap determinístico, mantendo o modo plano como padrão.
 - [x] Recalcular somente o chunk carregado/descarregado e seus seis vizinhos imediatos para atualizar faces de fronteira.
 - [ ] LOD e outras otimizações somente quando os benchmarks justificarem.
+- [ ] Origem flutuante antes de ampliar o mundo para coordenadas muito distantes.

@@ -20,10 +20,7 @@ struct ChunkJob {
 
 enum WorkerTask {
     Generate(ChunkJob),
-    Save {
-        store: ChunkStore,
-        chunk: Chunk,
-    },
+    Save { store: ChunkStore, chunk: Chunk },
 }
 
 struct QueueState {
@@ -249,10 +246,8 @@ mod tests {
     use super::*;
 
     fn test_store(config: WorldConfig) -> ChunkStore {
-        let root = std::env::temp_dir().join(format!(
-            "teste_craicao_worker_store_{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("teste_craicao_worker_store_{}", std::process::id()));
         ChunkStore::new(root, config, TerrainMode::Flat, 0)
     }
 
@@ -265,14 +260,7 @@ mod tests {
         };
         let coord = ChunkCoord::new(-3, 0, 5);
         let pool = ChunkWorkerPool::new(1);
-        assert!(pool.request(
-            config,
-            coord,
-            TerrainMode::Flat,
-            0,
-            17,
-            test_store(config),
-        ));
+        assert!(pool.request(config, coord, TerrainMode::Flat, 0, 17, test_store(config),));
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {

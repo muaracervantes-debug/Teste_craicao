@@ -74,7 +74,10 @@ impl ChunkStore {
         file.read_exact(&mut magic)
             .map_err(|error| format!("Cabeçalho incompleto em {}: {error}", path.display()))?;
         if &magic != FILE_MAGIC {
-            return Err(format!("Versão ou assinatura inválida em {}.", path.display()));
+            return Err(format!(
+                "Versão ou assinatura inválida em {}.",
+                path.display()
+            ));
         }
 
         let size = read_i32(&mut file, &path)?;
@@ -162,15 +165,16 @@ impl ChunkStore {
                 .and_then(|_| file.write_all(&checksum_bytes(&payload).to_le_bytes()))
                 .and_then(|_| file.write_all(&payload))
                 .and_then(|_| file.sync_all())
-                .map_err(|error| {
-                    format!("Falha ao gravar {}: {error}", temporary.display())
-                })?;
+                .map_err(|error| format!("Falha ao gravar {}: {error}", temporary.display()))?;
         }
 
         // Windows não substitui um destino existente com fs::rename.
         if destination.exists() {
             fs::remove_file(&destination).map_err(|error| {
-                format!("Não foi possível substituir {}: {error}", destination.display())
+                format!(
+                    "Não foi possível substituir {}: {error}",
+                    destination.display()
+                )
             })?;
         }
         fs::rename(&temporary, &destination).map_err(|error| {
@@ -268,12 +272,7 @@ mod tests {
             layer_height: 8,
             chunk_radius: 0,
         };
-        let store = ChunkStore::new(
-            test_directory(),
-            config,
-            super::super::TerrainMode::Flat,
-            0,
-        );
+        let store = ChunkStore::new(test_directory(), config, super::super::TerrainMode::Flat, 0);
         let coord = ChunkCoord::new(-2, 0, 5);
         let mut chunk = Chunk::new_with_size(coord, config.chunk_size);
         chunk.set_local(1, 2, 3, BlockId::Ground);
@@ -330,8 +329,9 @@ mod tests {
     }
 }
 
-
-pub fn load_world_settings(root: impl AsRef<Path>) -> Result<Option<WorldSettingsSnapshot>, String> {
+pub fn load_world_settings(
+    root: impl AsRef<Path>,
+) -> Result<Option<WorldSettingsSnapshot>, String> {
     let path = root.as_ref().join("world_settings.bin");
     let mut file = match File::open(&path) {
         Ok(file) => file,
@@ -348,7 +348,10 @@ pub fn load_world_settings(root: impl AsRef<Path>) -> Result<Option<WorldSetting
     file.read_exact(&mut magic)
         .map_err(|error| format!("Cabeçalho incompleto em {}: {error}", path.display()))?;
     if &magic != SETTINGS_MAGIC {
-        return Err(format!("Versão ou assinatura inválida em {}.", path.display()));
+        return Err(format!(
+            "Versão ou assinatura inválida em {}.",
+            path.display()
+        ));
     }
 
     let chunk_size = read_i32(&mut file, &path)?;
@@ -399,7 +402,10 @@ pub fn load_world_settings(root: impl AsRef<Path>) -> Result<Option<WorldSetting
     payload.extend_from_slice(&center.y.to_le_bytes());
     payload.extend_from_slice(&center.z.to_le_bytes());
     if checksum_bytes(&payload) != stored_checksum {
-        return Err(format!("Checksum de configurações inválido em {}.", path.display()));
+        return Err(format!(
+            "Checksum de configurações inválido em {}.",
+            path.display()
+        ));
     }
 
     Ok(Some(WorldSettingsSnapshot {
@@ -419,7 +425,10 @@ pub fn save_world_settings(
         .validate()
         .map_err(|error| format!("Configuração inválida para salvar: {error}"))?;
     fs::create_dir_all(root.as_ref()).map_err(|error| {
-        format!("Não foi possível criar {}: {error}", root.as_ref().display())
+        format!(
+            "Não foi possível criar {}: {error}",
+            root.as_ref().display()
+        )
     })?;
 
     let mode = match settings.terrain_mode {
@@ -450,11 +459,17 @@ pub fn save_world_settings(
 
     if destination.exists() {
         fs::remove_file(&destination).map_err(|error| {
-            format!("Não foi possível substituir {}: {error}", destination.display())
+            format!(
+                "Não foi possível substituir {}: {error}",
+                destination.display()
+            )
         })?;
     }
     fs::rename(&temporary, &destination).map_err(|error| {
-        format!("Não foi possível finalizar {}: {error}", destination.display())
+        format!(
+            "Não foi possível finalizar {}: {error}",
+            destination.display()
+        )
     })?;
     Ok(())
 }

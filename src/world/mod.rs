@@ -12,7 +12,9 @@ pub use generator::{
     TerrainMode, generate_chunk, generate_flat_world, generate_world, generate_world_around,
     generate_world_with_mode,
 };
-pub use persistence::{ChunkStore, WorldSettingsSnapshot, load_world_settings, save_world_settings};
+pub use persistence::{
+    ChunkStore, WorldSettingsSnapshot, load_world_settings, save_world_settings,
+};
 pub use streamer::{ChunkWorkerPool, GeneratedChunk};
 
 use std::collections::HashMap;

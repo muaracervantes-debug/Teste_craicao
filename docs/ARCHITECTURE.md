@@ -50,6 +50,12 @@ A função `generate_chunk` cria somente os dados CPU de um chunk e não consult
 
 Quando um chunk entra ou sai, somente ele e seus seis vizinhos ortogonais são remalhados, para recalcular as faces que dependem da fronteira. Os chunks fora da região ativa são removidos dos dados CPU e dos buffers GPU.
 
+## Persistência
+
+O `ChunkStore` grava um arquivo versionado para cada coordenada global, armazenando tamanho, coordenadas, comprimento do payload e checksum antes dos bytes compactos dos blocos. O carregamento valida a versão, os metadados, o tamanho, o checksum e os identificadores de bloco; um arquivo inválido é rejeitado e o chunk é regenerado. Os dados ficam separados por tamanho do chunk, altura máxima, modo de terreno e seed para evitar misturar mundos incompatíveis.
+
+A configuração persistida registra tamanho, altura, raio, modo/seed do terreno e centro da região ativa. O diretório padrão é `world_chunks` ao lado do executável; `WORLD_SAVE_DIR` permite escolher outro local. A fila de workers também recebe tarefas de escrita, e leituras do mesmo chunk aguardam a finalização de uma gravação pendente.
+
 ## Renderização
 
 Cada chunk com geometria recebe um vertex buffer e um index buffer na GPU. Todos os chunks reutilizam o mesmo pipeline, shader, layout de vértice e uniforme de câmera.
@@ -62,8 +68,8 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 
 ## Limitações intencionais desta versão
 
-- Região inicial fixa de 9 × 9 chunks.
-- Sem salvamento em disco.
+- Sem edição de blocos.
+- Sem edição de blocos.
 - Sem edição de blocos.
 - Sem LOD ou Occlusion Culling.
 - Vértices armazenados em coordenadas de mundo em ponto flutuante; origem flutuante será considerada antes de ampliar o mundo para coordenadas muito distantes.

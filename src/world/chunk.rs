@@ -102,11 +102,7 @@ impl Chunk {
     }
 
     /// Reconstrói um chunk validando tamanho e todos os identificadores de bloco.
-    pub fn from_block_bytes(
-        coord: ChunkCoord,
-        size: i32,
-        bytes: &[u8],
-    ) -> Result<Self, String> {
+    pub fn from_block_bytes(coord: ChunkCoord, size: i32, bytes: &[u8]) -> Result<Self, String> {
         if size <= 0 {
             return Err("Tamanho de chunk inválido no arquivo.".to_owned());
         }

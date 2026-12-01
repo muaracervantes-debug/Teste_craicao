@@ -81,6 +81,23 @@ cargo run --release -- --benchmark
 
 A saída é CSV. O benchmark mede somente as etapas de CPU; não mede upload de buffers, tempo de GPU ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
 
+## Persistência do mundo
+
+O protótipo salva os dados dos chunks em arquivos binários versionados. O padrão é criar a pasta `world_chunks` ao lado do executável; para escolher outro local, defina `WORLD_SAVE_DIR` antes de iniciar:
+
+```powershell
+$env:WORLD_SAVE_DIR = "D:\Jogos\Teste_craicao\saves"
+cargo run --release
+```
+
+O protótipo salva chunks ao descarregá-los, restaura arquivos existentes antes de gerar novamente e registra a configuração do mundo, o modo/seed do terreno e a posição central da região ativa. Ao abrir novamente, o mesmo mundo e a mesma região são restaurados. A persistência ainda não representa alterações de gameplay, pois o protótipo não possui edição de blocos.
+
+Para iniciar um mundo limpo, feche o programa e apague a pasta definida em `WORLD_SAVE_DIR` (ou a pasta `world_chunks` padrão). A configuração persistida prevalece sobre `CHUNK_RADIUS`, `TERRAIN_MODE` e `TERRAIN_SEED`; remova os arquivos salvos para que as variáveis de ambiente voltem a definir o mundo inicial.
+
+## Streaming de chunks
+
+A câmera mantém a região quadrada definida pelo raio ao seu redor. Chunks novos são carregados por workers e os que ficam fora da região são descarregados e salvos. A malha do chunk e de seus seis vizinhos é atualizada quando uma fronteira muda.
+
 ## O que aparece na janela
 
 A configuração inicial gera 81 chunks (9 × 9), com 16 × 16 × 16 posições cada. O terreno inicial tem uma camada sólida. As bordas dos chunks são mostradas como uma grade 3D amarela, inclusive nas divisões de camadas verticais quando a altura do terreno exige mais de um chunk em Y.
@@ -111,6 +128,6 @@ Cada chunk armazena seus blocos em memória contígua. A geometria é construíd
 
 ## Limitações atuais
 
-A câmera mantém uma região quadrada de chunks carregada ao seu redor. Chunks novos são gerados por um pool fixo de workers, enquanto chunks fora do raio são descarregados. A chegada ou saída de um chunk atualiza somente ele e seus vizinhos imediatos para corrigir faces de fronteira. Ainda não há persistência em disco, edição de blocos ou LOD. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
+A câmera mantém uma região quadrada de chunks carregada ao seu redor. Chunks novos são carregados/gerados por um pool fixo de workers, enquanto chunks fora do raio são descarregados e salvos em disco. A chegada ou saída de um chunk atualiza somente ele e seus vizinhos imediatos para corrigir faces de fronteira. Ainda não há edição de blocos, LOD ou origem flutuante. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
 
 O GitHub Actions valida formatação, testes, compilação e build Release para Windows x64.

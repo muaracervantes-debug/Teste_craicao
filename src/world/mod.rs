@@ -2,11 +2,16 @@ mod block;
 mod chunk;
 mod coordinates;
 mod generator;
+mod streamer;
 
 pub use block::BlockId;
 pub use chunk::{CHUNK_SIZE, CHUNK_SIZE_USIZE, CHUNK_VOLUME, Chunk};
 pub use coordinates::{BlockPos, ChunkCoord};
-pub use generator::{TerrainMode, generate_flat_world, generate_world, generate_world_with_mode};
+pub use generator::{
+    TerrainMode, generate_chunk, generate_flat_world, generate_world, generate_world_around,
+    generate_world_with_mode,
+};
+pub use streamer::{ChunkWorkerPool, GeneratedChunk};
 
 use std::collections::HashMap;
 
@@ -174,6 +179,10 @@ impl World {
 
     pub fn get_chunk(&self, coord: ChunkCoord) -> Option<&Chunk> {
         self.chunks.get(&coord)
+    }
+
+    pub fn remove_chunk(&mut self, coord: ChunkCoord) -> Option<Chunk> {
+        self.chunks.remove(&coord)
     }
 
     pub fn get_block(&self, position: BlockPos) -> BlockId {

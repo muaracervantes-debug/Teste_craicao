@@ -2,7 +2,6 @@ use super::{BlockId, Chunk, ChunkCoord, World, WorldConfig};
 
 const HEIGHTMAP_SCALE: i32 = 12;
 
-/// Forma de geração do terreno. A opção plana continua sendo a referência padrão.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TerrainMode {
     #[default]
@@ -26,7 +25,6 @@ impl TerrainMode {
     }
 }
 
-/// Compatibilidade com os testes anteriores: gera terreno plano.
 pub fn generate_flat_world(radius_chunks: i32) -> World {
     generate_world(WorldConfig {
         chunk_radius: radius_chunks.max(0),
@@ -34,75 +32,81 @@ pub fn generate_flat_world(radius_chunks: i32) -> World {
     })
 }
 
-/// Gera a referência plana, preservando o comportamento existente.
 pub fn generate_world(config: WorldConfig) -> World {
     generate_world_with_mode(config, TerrainMode::Flat, 0)
 }
 
-/// Gera chunks cúbicos usando uma altura máxima configurável.
-/// No modo Heightmap, cada coluna recebe uma altura determinística entre 1 e layer_height.
 pub fn generate_world_with_mode(config: WorldConfig, mode: TerrainMode, seed: u32) -> World {
-    assert!(
-        config.validate().is_ok(),
-        "Configuração de mundo inválida: {:?}",
-        config
-    );
+    generate_world_around(config, ChunkCoord::new(0, 0, 0), mode, seed)
+}
 
-    let side = (config.chunk_radius * 2 + 1) as usize;
-    let vertical_chunk_count = config.vertical_chunk_count() as i32;
+pub fn generate_world_around(
+    config: WorldConfig,
+    center: ChunkCoord,
+    mode: TerrainMode,
+    seed: u32,
+) -> World {
+    assert!(config.validate().is_ok(), "Configuração de mundo inválida: {:?}", config);
     let total_chunks = config.total_chunk_count() as usize;
     let mut world = World::with_config(total_chunks, config);
-    let chunk_size = config.chunk_size as usize;
 
-    for chunk_y in 0..vertical_chunk_count {
-        let world_y_start = chunk_y * config.chunk_size;
-        let blocks_in_this_chunk =
-            (config.layer_height - world_y_start).clamp(0, config.chunk_size) as usize;
-
-        for z in -config.chunk_radius..=config.chunk_radius {
-            for x in -config.chunk_radius..=config.chunk_radius {
+    for chunk_y in 0..config.vertical_chunk_count() as i32 {
+        for z in center.z - config.chunk_radius..=center.z + config.chunk_radius {
+            for x in center.x - config.chunk_radius..=center.x + config.chunk_radius {
                 let coord = ChunkCoord::new(x, chunk_y, z);
-                let mut chunk = Chunk::new_with_size(coord, config.chunk_size);
-
-                match mode {
-                    TerrainMode::Flat => {
-                        for local_y in 0..blocks_in_this_chunk {
-                            chunk.fill_horizontal_layer(local_y, BlockId::Ground);
-                        }
-                    }
-                    TerrainMode::Heightmap => {
-                        for local_z in 0..chunk_size {
-                            for local_x in 0..chunk_size {
-                                let world_x = x * config.chunk_size + local_x as i32;
-                                let world_z = z * config.chunk_size + local_z as i32;
-                                let column_height =
-                                    height_at(world_x, world_z, config.layer_height, seed);
-                                let blocks_in_column = (column_height - world_y_start)
-                                    .clamp(0, config.chunk_size)
-                                    as usize;
-
-                                for local_y in 0..blocks_in_column {
-                                    chunk.set_local(local_x, local_y, local_z, BlockId::Ground);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                world.insert_chunk(chunk);
+                world.insert_chunk(generate_chunk(config, coord, mode, seed));
             }
         }
     }
 
-    debug_assert_eq!(
-        world.chunk_count(),
-        side * side * vertical_chunk_count as usize
-    );
+    debug_assert_eq!(world.chunk_count(), total_chunks);
     world
 }
 
-/// Ruído de valor 2D determinístico. A amostragem usa coordenadas globais,
-/// então a altura não muda ao atravessar uma fronteira entre chunks.
+/// Gera os dados CPU de um chunk isolado; pode ser executado em uma thread worker.
+pub fn generate_chunk(
+    config: WorldConfig,
+    coord: ChunkCoord,
+    mode: TerrainMode,
+    seed: u32,
+) -> Chunk {
+    assert!(config.validate().is_ok(), "Configuração de mundo inválida: {:?}", config);
+    assert!(
+        (0..config.vertical_chunk_count() as i32).contains(&coord.y),
+        "Coordenada vertical fora do volume configurado."
+    );
+
+    let mut chunk = Chunk::new_with_size(coord, config.chunk_size);
+    let size = config.chunk_size as usize;
+    let world_y_start = coord.y * config.chunk_size;
+
+    match mode {
+        TerrainMode::Flat => {
+            let height = (config.layer_height - world_y_start)
+                .clamp(0, config.chunk_size) as usize;
+            for local_y in 0..height {
+                chunk.fill_horizontal_layer(local_y, BlockId::Ground);
+            }
+        }
+        TerrainMode::Heightmap => {
+            for local_z in 0..size {
+                for local_x in 0..size {
+                    let world_x = coord.x * config.chunk_size + local_x as i32;
+                    let world_z = coord.z * config.chunk_size + local_z as i32;
+                    let column_height = height_at(world_x, world_z, config.layer_height, seed);
+                    let height = (column_height - world_y_start)
+                        .clamp(0, config.chunk_size) as usize;
+                    for local_y in 0..height {
+                        chunk.set_local(local_x, local_y, local_z, BlockId::Ground);
+                    }
+                }
+            }
+        }
+    }
+
+    chunk
+}
+
 fn height_at(x: i32, z: i32, max_height: i32, seed: u32) -> i32 {
     if max_height <= 1 {
         return 1;
@@ -161,38 +165,27 @@ mod tests {
 
     #[test]
     fn flat_generator_creates_expected_number_of_chunks() {
-        let world = generate_flat_world(4);
-        assert_eq!(world.chunk_count(), 81);
+        assert_eq!(generate_flat_world(4).chunk_count(), 81);
     }
 
     #[test]
     fn flat_ground_is_continuous_across_chunk_boundaries() {
         let world = generate_flat_world(1);
-
         assert_eq!(world.get_block(BlockPos::new(15, 0, 4)), BlockId::Ground);
         assert_eq!(world.get_block(BlockPos::new(16, 0, 4)), BlockId::Ground);
         assert_eq!(world.get_block(BlockPos::new(-1, 0, 4)), BlockId::Ground);
-        assert_eq!(
-            world.get_block(BlockPos::new(-CHUNK_SIZE, 0, 4)),
-            BlockId::Ground
-        );
+        assert_eq!(world.get_block(BlockPos::new(-CHUNK_SIZE, 0, 4)), BlockId::Ground);
     }
 
     #[test]
     fn flat_world_contains_air_above_the_surface() {
-        let world = generate_flat_world(0);
-        assert_eq!(world.get_block(BlockPos::new(0, 1, 0)), BlockId::Air);
+        assert_eq!(generate_flat_world(0).get_block(BlockPos::new(0, 1, 0)), BlockId::Air);
     }
 
     #[test]
     fn taller_flat_terrain_spans_vertical_chunks_without_gaps() {
-        let config = WorldConfig {
-            chunk_size: 8,
-            layer_height: 10,
-            chunk_radius: 0,
-        };
+        let config = WorldConfig { chunk_size: 8, layer_height: 10, chunk_radius: 0 };
         let world = generate_world(config);
-
         assert_eq!(world.chunk_count(), 2);
         assert_eq!(world.get_block(BlockPos::new(3, 0, 3)), BlockId::Ground);
         assert_eq!(world.get_block(BlockPos::new(3, 7, 3)), BlockId::Ground);
@@ -203,13 +196,8 @@ mod tests {
 
     #[test]
     fn custom_chunk_size_keeps_horizontal_neighbors_connected() {
-        let config = WorldConfig {
-            chunk_size: 8,
-            layer_height: 2,
-            chunk_radius: 1,
-        };
+        let config = WorldConfig { chunk_size: 8, layer_height: 2, chunk_radius: 1 };
         let world = generate_world(config);
-
         assert_eq!(world.get_block(BlockPos::new(7, 1, 4)), BlockId::Ground);
         assert_eq!(world.get_block(BlockPos::new(8, 1, 4)), BlockId::Ground);
         assert_eq!(world.get_block(BlockPos::new(-1, 1, 4)), BlockId::Ground);
@@ -218,15 +206,11 @@ mod tests {
 
     #[test]
     fn heightmap_produces_multiple_heights_and_is_deterministic_for_a_seed() {
-        let config = WorldConfig {
-            chunk_size: 8,
-            layer_height: 24,
-            chunk_radius: 2,
-        };
+        let config = WorldConfig { chunk_size: 8, layer_height: 24, chunk_radius: 2 };
         let first = generate_world_with_mode(config, TerrainMode::Heightmap, 1234);
         let second = generate_world_with_mode(config, TerrainMode::Heightmap, 1234);
-
         let mut observed_heights = std::collections::HashSet::new();
+
         for z in -16..16 {
             for x in -16..16 {
                 let first_height = column_height(&first, x, z, config.layer_height);
@@ -235,24 +219,18 @@ mod tests {
                 observed_heights.insert(first_height);
             }
         }
-
         assert!(observed_heights.len() > 1);
     }
 
     #[test]
     fn heightmap_columns_are_filled_without_gaps_across_chunk_boundaries() {
-        let config = WorldConfig {
-            chunk_size: 8,
-            layer_height: 24,
-            chunk_radius: 1,
-        };
+        let config = WorldConfig { chunk_size: 8, layer_height: 24, chunk_radius: 1 };
         let world = generate_world_with_mode(config, TerrainMode::Heightmap, 2026);
 
         for x in -8..16 {
             for z in -8..16 {
                 let height = column_height(&world, x, z, config.layer_height);
                 assert!((1..=config.layer_height).contains(&height));
-
                 for y in 0..height {
                     assert_eq!(world.get_block(BlockPos::new(x, y, z)), BlockId::Ground);
                 }
@@ -263,20 +241,43 @@ mod tests {
 
     #[test]
     fn heightmap_changes_when_seed_changes() {
-        let config = WorldConfig {
-            chunk_size: 8,
-            layer_height: 24,
-            chunk_radius: 1,
-        };
+        let config = WorldConfig { chunk_size: 8, layer_height: 24, chunk_radius: 1 };
         let first = generate_world_with_mode(config, TerrainMode::Heightmap, 1);
         let second = generate_world_with_mode(config, TerrainMode::Heightmap, 2);
-
-        let differs = (-8..16).any(|x| {
-            (-8..16).any(|z| {
-                column_height(&first, x, z, config.layer_height)
-                    != column_height(&second, x, z, config.layer_height)
-            })
-        });
+        let differs = (-8..16).any(|x| (-8..16).any(|z| {
+            column_height(&first, x, z, config.layer_height)
+                != column_height(&second, x, z, config.layer_height)
+        }));
         assert!(differs);
+    }
+
+    #[test]
+    fn world_can_be_generated_around_a_non_origin_chunk() {
+        let config = WorldConfig { chunk_size: 8, layer_height: 10, chunk_radius: 1 };
+        let center = ChunkCoord::new(5, 0, -3);
+        let world = generate_world_around(config, center, TerrainMode::Flat, 0);
+        assert_eq!(world.chunk_count(), 9);
+        assert!(world.get_chunk(ChunkCoord::new(4, 0, -4)).is_some());
+        assert!(world.get_chunk(ChunkCoord::new(6, 0, -2)).is_some());
+        assert!(world.get_chunk(ChunkCoord::new(0, 0, 0)).is_none());
+    }
+
+    #[test]
+    fn single_chunk_generation_matches_the_full_world_generator() {
+        let config = WorldConfig { chunk_size: 8, layer_height: 19, chunk_radius: 1 };
+        let mode = TerrainMode::Heightmap;
+        let seed = 873;
+        let world = generate_world_with_mode(config, mode, seed);
+        let coord = ChunkCoord::new(1, 1, -1);
+        let generated = generate_chunk(config, coord, mode, seed);
+        let stored = world.get_chunk(coord).unwrap();
+
+        for y in 0..config.chunk_size as usize {
+            for z in 0..config.chunk_size as usize {
+                for x in 0..config.chunk_size as usize {
+                    assert_eq!(generated.get_local(x, y, z), stored.get_local(x, y, z));
+                }
+            }
+        }
     }
 }

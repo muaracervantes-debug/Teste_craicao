@@ -551,6 +551,10 @@ mod tests {
 
             assert_eq!((shape.width_blocks, shape.depth_blocks, shape.height_blocks), (128, 128, 64));
             assert_eq!(shape.total_voxels(), 128 * 128 * 64);
+            assert_eq!(
+                shape.total_chunks() as u64 * (chunk_size as u64).pow(3),
+                shape.total_voxels()
+            );
             assert_eq!(world.chunk_count(), shape.total_chunks());
             assert_eq!(shape.min_chunk_x * chunk_size, -64);
             assert_eq!(shape.min_chunk_z * chunk_size, -64);

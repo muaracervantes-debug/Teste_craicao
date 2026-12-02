@@ -15,12 +15,36 @@ $CsvFiles = @(
     "benchmark_gpu_update_results.csv"
 )
 $BenchmarkSections = @(
-    @{ Key = "full_meshing"; File = "benchmark_results.csv" },
-    @{ Key = "partial_update"; File = "benchmark_partial_update.csv" },
-    @{ Key = "boundary_update"; File = "benchmark_boundary_update.csv" },
-    @{ Key = "parallel_meshing"; File = "benchmark_parallel_results.csv" },
-    @{ Key = "ram_usage"; File = "benchmark_memory.csv" },
-    @{ Key = "gpu_update"; File = "benchmark_gpu_update_results.csv" }
+    @{
+        Key = "full_meshing"
+        File = "benchmark_results.csv"
+        Description = "Full-world mesh construction CPU timing and generated geometry."
+    },
+    @{
+        Key = "partial_update"
+        File = "benchmark_partial_update.csv"
+        Description = "CPU remeshing time after changing one block inside a chunk."
+    },
+    @{
+        Key = "boundary_update"
+        File = "benchmark_boundary_update.csv"
+        Description = "CPU remeshing time for a changed chunk and its loaded face-neighbors."
+    },
+    @{
+        Key = "parallel_meshing"
+        File = "benchmark_parallel_results.csv"
+        Description = "Sequential and parallel mesh construction with different worker counts."
+    },
+    @{
+        Key = "ram_usage"
+        File = "benchmark_memory.csv"
+        Description = "Sampled process resident memory while full chunk meshes are constructed."
+    },
+    @{
+        Key = "gpu_update"
+        File = "benchmark_gpu_update_results.csv"
+        Description = "CPU mesh building, GPU buffer creation, upload submission and wait timings."
+    }
 )
 $CompletedSteps = @()
 
@@ -90,7 +114,10 @@ function Import-BenchmarkSection {
         [string]$Key,
 
         [Parameter(Mandatory = $true)]
-        [string]$FileName
+        [string]$FileName,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Description
     )
 
     $CsvPath = Join-Path $ProjectRoot $FileName
@@ -128,6 +155,7 @@ function Import-BenchmarkSection {
     }
 
     return [ordered]@{
+        description = $Description
         source_file = $FileName
         row_count = $NormalizedRows.Count
         columns = $Headers
@@ -137,8 +165,8 @@ function Import-BenchmarkSection {
 
 function Get-HardwareMetadata {
     $Info = [ordered]@{
-        operating_system = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
-        architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+        operating_system = [Environment]::OSVersion.VersionString
+        architecture = $(if ([Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" })
         logical_processors = [Environment]::ProcessorCount
         processor = $null
         total_physical_ram_bytes = $null
@@ -206,7 +234,7 @@ try {
     Write-Host "=== Consolidar resultados ===" -ForegroundColor Cyan
     $Results = [ordered]@{}
     foreach ($Section in $BenchmarkSections) {
-        $Results[$Section.Key] = Import-BenchmarkSection -Key $Section.Key -FileName $Section.File
+        $Results[$Section.Key] = Import-BenchmarkSection -Key $Section.Key -FileName $Section.File -Description $Section.Description
         Write-Host ("[OK] " + $Section.Key + ": " + $Results[$Section.Key].row_count + " linhas") -ForegroundColor Green
     }
 

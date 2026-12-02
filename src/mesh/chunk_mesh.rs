@@ -912,7 +912,9 @@ mod tests {
         );
 
         assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
-        assert_eq!(sbgm.quad_count(), 6);
+        // O chunk central compartilha as quatro paredes laterais com vizinhos;
+        // somente as superfícies superior e inferior ficam expostas.
+        assert_eq!(sbgm.quad_count(), 2);
     }
 
     #[test]

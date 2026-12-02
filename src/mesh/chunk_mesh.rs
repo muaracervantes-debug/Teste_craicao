@@ -943,8 +943,8 @@ mod tests {
         // Padrão determinístico irregular em 27 chunks, incluindo vizinhos nas
         // seis direções do chunk testado e coordenadas globais negativas.
         for y in 0_i32..24 {
-            for z in -8..16 {
-                for x in -8..16 {
+            for z in -8_i32..16 {
+                for x in -8_i32..16 {
                     let hash = (x * 73) ^ (y * 151) ^ (z * 199) ^ (x * z * 17);
                     let block = if hash.rem_euclid(7) < 4 {
                         BlockId::Ground

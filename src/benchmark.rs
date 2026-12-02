@@ -13,13 +13,40 @@ use std::{
 use crate::{
     mesh::{ChunkMesh, MeshingMode},
     world::{
-        BlockId, BlockPos, ChunkCoord, MAX_LAYER_HEIGHT, TerrainMode, World, WorldConfig,
-        generate_world_with_mode,
+        BlockId, BlockPos, Chunk, ChunkCoord, MAX_LAYER_HEIGHT, TerrainMode, World, WorldConfig,
+        generate_chunk,
     },
 };
 
 const DEFAULT_TERRAIN_SEED: u32 = 2026;
 const DEFAULT_PROCEDURAL_HEIGHT: i32 = 64;
+
+/// Dimensões físicas comuns aos benchmarks que comparam tamanhos de chunk.
+pub(super) const BENCHMARK_WORLD_WIDTH_BLOCKS: i32 = 128;
+pub(super) const BENCHMARK_WORLD_DEPTH_BLOCKS: i32 = 128;
+pub(super) const BENCHMARK_WORLD_HEIGHT_BLOCKS: i32 = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct BenchmarkWorldShape {
+    pub(super) width_blocks: i32,
+    pub(super) depth_blocks: i32,
+    pub(super) height_blocks: i32,
+    pub(super) chunks_x: usize,
+    pub(super) chunks_z: usize,
+    pub(super) chunks_y: usize,
+    pub(super) min_chunk_x: i32,
+    pub(super) min_chunk_z: i32,
+}
+
+impl BenchmarkWorldShape {
+    pub(super) const fn total_chunks(self) -> usize {
+        self.chunks_x * self.chunks_z * self.chunks_y
+    }
+
+    pub(super) const fn total_voxels(self) -> u64 {
+        self.width_blocks as u64 * self.depth_blocks as u64 * self.height_blocks as u64
+    }
+}
 
 /// Configuração compartilhada por todos os benchmarks de terreno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,9 +144,28 @@ impl BenchmarkTerrain {
     }
 
     pub(super) fn apply_config(self, mut config: WorldConfig) -> Result<WorldConfig, String> {
-        if let Some(height) = self.procedural_height {
-            config.layer_height = height;
+        config.layer_height = self
+            .procedural_height
+            .unwrap_or(BENCHMARK_WORLD_HEIGHT_BLOCKS);
+
+        if BENCHMARK_WORLD_WIDTH_BLOCKS % config.chunk_size != 0
+            || BENCHMARK_WORLD_DEPTH_BLOCKS % config.chunk_size != 0
+            || config.layer_height % config.chunk_size != 0
+        {
+            return Err(format!(
+                "O chunk de tamanho {} não divide exatamente o mundo de benchmark {}x{}x{}. Use tamanhos que dividam as três dimensões.",
+                config.chunk_size,
+                BENCHMARK_WORLD_WIDTH_BLOCKS,
+                BENCHMARK_WORLD_DEPTH_BLOCKS,
+                config.layer_height
+            ));
         }
+
+        // O campo radius continua sendo usado por WorldConfig::validate como
+        // estimativa conservadora. O mundo real é gerado por limites exatos abaixo.
+        let chunks_x = BENCHMARK_WORLD_WIDTH_BLOCKS / config.chunk_size;
+        config.chunk_radius = chunks_x.div_ceil(2);
+
         config.validate().map_err(|error| {
             format!(
                 "Configuração do benchmark inválida para terreno {} (seed {}): {error}",
@@ -130,9 +176,40 @@ impl BenchmarkTerrain {
         Ok(config)
     }
 
+    pub(super) fn world_shape(self, config: WorldConfig) -> Result<BenchmarkWorldShape, String> {
+        let config = self.apply_config(config)?;
+        let chunks_x = (BENCHMARK_WORLD_WIDTH_BLOCKS / config.chunk_size) as usize;
+        let chunks_z = (BENCHMARK_WORLD_DEPTH_BLOCKS / config.chunk_size) as usize;
+        let chunks_y = (config.layer_height / config.chunk_size) as usize;
+
+        Ok(BenchmarkWorldShape {
+            width_blocks: BENCHMARK_WORLD_WIDTH_BLOCKS,
+            depth_blocks: BENCHMARK_WORLD_DEPTH_BLOCKS,
+            height_blocks: config.layer_height,
+            chunks_x,
+            chunks_z,
+            chunks_y,
+            min_chunk_x: -(chunks_x as i32 / 2),
+            min_chunk_z: -(chunks_z as i32 / 2),
+        })
+    }
+
     pub(super) fn generate_world(self, config: WorldConfig) -> Result<World, String> {
         let config = self.apply_config(config)?;
-        Ok(generate_world_with_mode(config, self.mode, self.seed))
+        let shape = self.world_shape(config)?;
+        let mut world = World::with_config(shape.total_chunks(), config);
+
+        for chunk_y in 0..shape.chunks_y as i32 {
+            for z in shape.min_chunk_z..shape.min_chunk_z + shape.chunks_z as i32 {
+                for x in shape.min_chunk_x..shape.min_chunk_x + shape.chunks_x as i32 {
+                    let coord = ChunkCoord::new(x, chunk_y, z);
+                    world.insert_chunk(generate_chunk(config, coord, self.mode, self.seed));
+                }
+            }
+        }
+
+        debug_assert_eq!(world.chunk_count(), shape.total_chunks());
+        Ok(world)
     }
 }
 
@@ -447,6 +524,34 @@ pub fn run_all(repeats: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn benchmark_world_has_identical_physical_dimensions_for_8_16_and_32_chunks() {
+        let terrain = BenchmarkTerrain::new(TerrainMode::Heightmap, 2026, Some(64));
+        let mut total_voxels = None;
+
+        for chunk_size in [8, 16, 32] {
+            let config = terrain.apply_config(WorldConfig {
+                chunk_size,
+                layer_height: 4,
+                chunk_radius: 1,
+            }).unwrap();
+            let shape = terrain.world_shape(config).unwrap();
+            let world = terrain.generate_world(config).unwrap();
+
+            assert_eq!((shape.width_blocks, shape.depth_blocks, shape.height_blocks), (128, 128, 64));
+            assert_eq!(shape.total_voxels(), 128 * 128 * 64);
+            assert_eq!(world.chunk_count(), shape.total_chunks());
+            assert_eq!(shape.min_chunk_x * chunk_size, -64);
+            assert_eq!(shape.min_chunk_z * chunk_size, -64);
+
+            if let Some(expected) = total_voxels {
+                assert_eq!(shape.total_voxels(), expected);
+            } else {
+                total_voxels = Some(shape.total_voxels());
+            }
+        }
+    }
 
     #[test]
     fn procedural_benchmark_overrides_height_for_every_configuration() {

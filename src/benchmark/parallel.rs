@@ -16,18 +16,19 @@ use super::{BenchmarkTerrain, MeshTotals, median};
 const THREAD_COUNTS: [usize; 4] = [1, 2, 4, 8];
 const PARALLEL_CONFIG: WorldConfig = WorldConfig {
     chunk_size: 16,
-    layer_height: 4,
-    chunk_radius: 8,
+    layer_height: 64,
+    chunk_radius: 1,
 };
 
 pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let config = terrain.apply_config(PARALLEL_CONFIG)?;
+    let shape = terrain.world_shape(config)?;
     let world = terrain.generate_world(config)?;
     let file = File::create("benchmark_parallel_results.csv").map_err(|error| {
         format!("Não foi possível criar benchmark_parallel_results.csv: {error}")
     })?;
     let mut csv_file = BufWriter::new(file);
-    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,radius,chunks,mode,repeats,threads,end_to_end_median_ms,mesh_phase_median_ms,serial_mesh_phase_ms,mesh_phase_speedup,mesh_phase_efficiency_pct,end_to_end_speedup,vertices,triangles,geometry_bytes";
+    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,chunks,mode,repeats,threads,end_to_end_median_ms,mesh_phase_median_ms,serial_mesh_phase_ms,mesh_phase_speedup,mesh_phase_efficiency_pct,end_to_end_speedup,vertices,triangles,geometry_bytes";
     println!("{header}");
     writeln!(csv_file, "{header}")
         .map_err(|error| format!("Erro ao escrever cabeçalho: {error}"))?;
@@ -95,12 +96,17 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             }
 
             let row = format!(
-                "{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.1},{:.3},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.1},{:.3},{},{},{}",
                 config.chunk_size,
                 config.layer_height,
                 terrain.mode_name(),
                 terrain.seed(),
-                config.chunk_radius,
+                shape.width_blocks,
+                shape.depth_blocks,
+                shape.height_blocks,
+                shape.chunks_x,
+                shape.chunks_z,
+                shape.chunks_y,
                 world.chunk_count(),
                 mode.as_str(),
                 repeats,

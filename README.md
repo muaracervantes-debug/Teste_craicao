@@ -209,11 +209,13 @@ O script `test-all.ps1` executa, em sequência:
 3. Verificação de compilação com `cargo check --all-targets`.
 4. Build Release para Windows.
 5. Todos os seis conjuntos de benchmarks, incluindo RAM e GPU.
-6. Verificação de que os seis CSVs foram gerados e contêm resultados do SBGM.
+6. Consolidação dos resultados e validação de um único relatório JSON.
 
-O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
+O resultado final é `benchmark_report.json`. Ele possui seções independentes para `full_meshing`, `partial_update`, `boundary_update`, `parallel_meshing`, `ram_usage` e `gpu_update`. Cada seção preserva as colunas do benchmark original, com números armazenados como números JSON (não como texto). O arquivo também inclui versão do formato, horário UTC, repetições, algoritmos, informações do hardware disponíveis e estado das etapas de validação. Assim, os dados de benchmarks diferentes não são misturados em uma tabela com colunas incompatíveis.
 
-Os CSVs gerados são: `benchmark_results.csv`, `benchmark_partial_update.csv`, `benchmark_boundary_update.csv`, `benchmark_parallel_results.csv`, `benchmark_memory.csv` e `benchmark_gpu_update_results.csv`.
+Os seis CSVs são usados apenas como arquivos intermediários: depois que o JSON é criado e reaberto com sucesso, o script os remove. Se uma etapa falhar antes da consolidação, os CSVs já produzidos são mantidos para diagnóstico. O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
+
+Os comandos de benchmark executados individualmente continuam produzindo seus CSVs próprios. O relatório único é gerado pelo script `test-all.ps1`.
 
 **Limitações das medições:** o benchmark GPU mede construção da malha, criação e transferência de buffers; não mede rasterização, desenho na tela ou FPS. Para comparações confiáveis, execute em Release, feche aplicações pesadas e mantenha as mesmas condições de hardware.
 

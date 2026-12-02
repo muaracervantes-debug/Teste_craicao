@@ -5,6 +5,7 @@ param(
 )
 
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ReportPath = Join-Path $ProjectRoot "benchmark_report.json"
 $CsvFiles = @(
     "benchmark_results.csv",
     "benchmark_partial_update.csv",
@@ -13,6 +14,15 @@ $CsvFiles = @(
     "benchmark_memory.csv",
     "benchmark_gpu_update_results.csv"
 )
+$BenchmarkSections = @(
+    @{ Key = "full_meshing"; File = "benchmark_results.csv" },
+    @{ Key = "partial_update"; File = "benchmark_partial_update.csv" },
+    @{ Key = "boundary_update"; File = "benchmark_boundary_update.csv" },
+    @{ Key = "parallel_meshing"; File = "benchmark_parallel_results.csv" },
+    @{ Key = "ram_usage"; File = "benchmark_memory.csv" },
+    @{ Key = "gpu_update"; File = "benchmark_gpu_update_results.csv" }
+)
+$CompletedSteps = @()
 
 function Invoke-CargoStep {
     param(
@@ -33,6 +43,132 @@ function Invoke-CargoStep {
     if ($ExitCode -ne 0) {
         throw "A etapa '$Name' falhou. Código de saída: $ExitCode."
     }
+
+    $script:CompletedSteps += [pscustomobject]@{
+        name = $Name
+        command = "cargo " + ($Arguments -join " ")
+        status = "passed"
+    }
+}
+
+function Convert-CsvValue {
+    param([AllowNull()][string]$Value)
+
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return $null
+    }
+
+    $IntegerValue = 0L
+    if ([long]::TryParse(
+        $Value,
+        [System.Globalization.NumberStyles]::Integer,
+        [System.Globalization.CultureInfo]::InvariantCulture,
+        [ref]$IntegerValue
+    )) {
+        return $IntegerValue
+    }
+
+    $FloatValue = 0.0
+    if ([double]::TryParse(
+        $Value,
+        [System.Globalization.NumberStyles]::Float,
+        [System.Globalization.CultureInfo]::InvariantCulture,
+        [ref]$FloatValue
+    )) {
+        return $FloatValue
+    }
+
+    if ($Value -eq "true") { return $true }
+    if ($Value -eq "false") { return $false }
+
+    return $Value
+}
+
+function Import-BenchmarkSection {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Key,
+
+        [Parameter(Mandatory = $true)]
+        [string]$FileName
+    )
+
+    $CsvPath = Join-Path $ProjectRoot $FileName
+    if (-not (Test-Path -LiteralPath $CsvPath -PathType Leaf)) {
+        throw "Arquivo de benchmark não encontrado: $FileName."
+    }
+
+    $CsvRows = @(Import-Csv -LiteralPath $CsvPath)
+    if ($CsvRows.Count -eq 0) {
+        throw "O CSV está vazio ou contém somente o cabeçalho: $FileName."
+    }
+
+    $Headers = @($CsvRows[0].PSObject.Properties.Name)
+    $NormalizedRows = @(
+        foreach ($CsvRow in $CsvRows) {
+            $Record = [ordered]@{}
+            foreach ($Property in $CsvRow.PSObject.Properties) {
+                $Record[$Property.Name] = Convert-CsvValue -Value ([string]$Property.Value)
+            }
+            [pscustomobject]$Record
+        }
+    )
+
+    $ContainsSbgm = $false
+    foreach ($Row in $NormalizedRows) {
+        foreach ($Property in $Row.PSObject.Properties) {
+            if ($Property.Value -is [string] -and $Property.Value -eq "sbgm") {
+                $ContainsSbgm = $true
+            }
+        }
+    }
+
+    if (-not $ContainsSbgm) {
+        throw "A seção '$Key' não contém resultados do SBGM: $FileName."
+    }
+
+    return [ordered]@{
+        source_file = $FileName
+        row_count = $NormalizedRows.Count
+        columns = $Headers
+        rows = $NormalizedRows
+    }
+}
+
+function Get-HardwareMetadata {
+    $Info = [ordered]@{
+        operating_system = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
+        architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+        logical_processors = [Environment]::ProcessorCount
+        processor = $null
+        total_physical_ram_bytes = $null
+        gpu_adapters = @()
+    }
+
+    if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+        try {
+            $Cpu = Get-CimInstance -ClassName Win32_Processor | Select-Object -First 1
+            if ($null -ne $Cpu) {
+                $Info.processor = $Cpu.Name
+            }
+
+            $Computer = Get-CimInstance -ClassName Win32_ComputerSystem
+            if ($null -ne $Computer) {
+                $Info.total_physical_ram_bytes = [long]$Computer.TotalPhysicalMemory
+            }
+
+            $Info.gpu_adapters = @(
+                Get-CimInstance -ClassName Win32_VideoController |
+                    ForEach-Object { $_.Name }
+            )
+        }
+        catch {
+            # Hardware metadata is supplementary; benchmark results remain valid.
+            $Info.hardware_query_warning = $_.Exception.Message
+        }
+    }
+
+    return $Info
 }
 
 Push-Location $ProjectRoot
@@ -53,39 +189,72 @@ try {
     Invoke-CargoStep -Name "Verificação de compilação" -Arguments @("check", "--all-targets")
     Invoke-CargoStep -Name "Build Release" -Arguments @("build", "--release", "--bin", "teste_craicao")
 
-    # Apaga resultados anteriores para não confundir arquivos antigos com novos.
+    # Remove resultados de execuções anteriores para impedir mistura de dados.
+    Remove-Item -LiteralPath $ReportPath -Force -ErrorAction SilentlyContinue
     foreach ($CsvFile in $CsvFiles) {
-        Remove-Item -LiteralPath $CsvFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $ProjectRoot $CsvFile) -Force -ErrorAction SilentlyContinue
     }
 
-    # Executa benchmarks CPU, atualizações, paralelismo, RAM e GPU.
+    # Executa todos os benchmarks, inclusive RAM e GPU.
     Invoke-CargoStep -Name "Todos os benchmarks (CPU, atualizações, paralelo, RAM e GPU)" -Arguments @(
         "run", "--release", "--", "--benchmark-all", "--repeats", $Repeats.ToString()
     )
 
-    # Confirma que todos os relatórios foram realmente produzidos nesta execução.
+    # Importa cada CSV para uma seção nomeada. As colunas numéricas são convertidas
+    # em números JSON, preservando cada benchmark com seu próprio esquema.
     Write-Host ""
-    Write-Host "=== Validar arquivos CSV ===" -ForegroundColor Cyan
+    Write-Host "=== Consolidar resultados ===" -ForegroundColor Cyan
+    $Results = [ordered]@{}
+    foreach ($Section in $BenchmarkSections) {
+        $Results[$Section.Key] = Import-BenchmarkSection -Key $Section.Key -FileName $Section.File
+        Write-Host ("[OK] " + $Section.Key + ": " + $Results[$Section.Key].row_count + " linhas") -ForegroundColor Green
+    }
+
+    $Report = [ordered]@{
+        format = "teste_craicao_benchmark_report"
+        schema_version = 1
+        generated_at_utc = [DateTime]::UtcNow.ToString("o")
+        project = "Teste_craicao"
+        repetitions = $Repeats
+        algorithms = @("face_culling", "greedy", "binary_greedy", "sbgm")
+        hardware = Get-HardwareMetadata
+        validation = [ordered]@{
+            all_passed = $true
+            steps = $CompletedSteps
+        }
+        methodology = [ordered]@{
+            numeric_csv_fields_are_json_numbers = $true
+            each_benchmark_has_a_separate_named_section = $true
+            ram_peak_is_sampled_process_resident_memory = $true
+            gpu_memory_is_buffer_size_estimate_not_total_vram = $true
+            note = "Each benchmark section preserves its original CSV columns. Values are not merged across different benchmark types."
+        }
+        benchmarks = $Results
+    }
+
+    $Json = $Report | ConvertTo-Json -Depth 12
+    Set-Content -LiteralPath $ReportPath -Value $Json -Encoding UTF8
+
+    # Reabre o relatório para validar JSON e conferir se todas as seções estão presentes.
+    $ParsedReport = Get-Content -LiteralPath $ReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($ParsedReport.schema_version -ne 1) {
+        throw "O relatório JSON não passou na validação do schema."
+    }
+    foreach ($Section in $BenchmarkSections) {
+        if ($null -eq $ParsedReport.benchmarks.PSObject.Properties[$Section.Key]) {
+            throw "A seção '$($Section.Key)' não foi encontrada no relatório final."
+        }
+    }
+
+    # Os CSVs são intermediários; o usuário recebe somente o relatório consolidado.
     foreach ($CsvFile in $CsvFiles) {
-        if (-not (Test-Path -LiteralPath $CsvFile -PathType Leaf)) {
-            throw "O benchmark não gerou o arquivo esperado: $CsvFile."
-        }
-
-        $FirstLines = @(Get-Content -LiteralPath $CsvFile -TotalCount 2)
-        if ($FirstLines.Count -lt 2) {
-            throw "O arquivo CSV está vazio ou contém somente o cabeçalho: $CsvFile."
-        }
-
-        if (-not (Select-String -LiteralPath $CsvFile -SimpleMatch "sbgm" -Quiet)) {
-            throw "O arquivo $CsvFile não contém resultados do SBGM."
-        }
-
-        Write-Host "[OK] $CsvFile" -ForegroundColor Green
+        Remove-Item -LiteralPath (Join-Path $ProjectRoot $CsvFile) -Force
     }
 
     Write-Host ""
-    Write-Host "TODAS AS ETAPAS FORAM CONCLUÍDAS." -ForegroundColor Green
-    Write-Host "Os seis CSVs estão na pasta raiz do projeto."
+    Write-Host "RELATÓRIO ÚNICO GERADO E VALIDADO:" -ForegroundColor Green
+    Write-Host $ReportPath -ForegroundColor Green
+    Write-Host "Todas as seis categorias estão separadas dentro de benchmark_report.json."
 }
 catch {
     Write-Host ""

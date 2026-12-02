@@ -71,11 +71,22 @@ $env:MESH_MODE = "binary_greedy"
 cargo run --release
 ```
 
-O Binary Greedy Meshing usa máscaras de ocupação e visibilidade em palavras de 64 bits. As operações bitwise identificam faces expostas e formam retângulos; o resultado continua sendo convertido para o formato convencional de vértices e índices usado pelo renderer atual. O algoritmo suporta diretamente chunks de até 64 blocos por eixo. Chunks maiores usam Greedy Meshing convencional como fallback. O algoritmo atual considera todos os blocos sólidos equivalentes, assim como os dois meshers existentes.
+O Binary Greedy Meshing usa máscaras de ocupação e visibilidade em palavras de 64 bits. As operações bitwise identificam faces expostas e formam retângulos; o resultado continua sendo convertido para o formato convencional de vértices e índices usado pelo renderer atual. O algoritmo suporta diretamente chunks de até 64 blocos por eixo. Chunks maiores usam Greedy Meshing convencional como fallback. O algoritmo atual considera todos os blocos sólidos equivalentes, assim como os outros meshers.
+
+Para testar a variante Streaming Binary Greedy Meshing (SBGM):
+
+```powershell
+$env:MESH_MODE = "sbgm"
+cargo run --release
+```
+
+O SBGM percorre o chunk em fatias Z, mantendo duas fatias consecutivas de máscaras de visibilidade. Como o armazenamento dos blocos percorre X de forma contígua, a construção de cada fatia lê os blocos em ordem sequencial. As faces normais a Z são mescladas dentro da fatia atual; faces normais a X e Y mantêm comprimentos de execução por célula e são emitidas quando a próxima fatia encerra a execução. O estado temporário é proporcional a S², sem criar seis máscaras do volume inteiro. Chunks de até 64 blocos por eixo são suportados; acima desse limite, o algoritmo usa Greedy convencional como fallback.
+
+Esta é uma implementação Rust adaptada à estrutura de armazenamento e ao formato de malha do protótipo, inspirada no projeto experimental [Streaming Binary Greedy Meshing](https://github.com/dmadevice/streaming-binary-greedy-meshing). Ela não é uma cópia direta da implementação C++ SIMD desse projeto. Os quatro algoritmos ainda consideram todos os blocos sólidos equivalentes e produzem vértices/índices convencionais.
 
 ## Benchmark de CPU
 
-O benchmark original roda sem abrir janela ou inicializar a GPU. Ele compara geração do mundo, tempo de construção das malhas, quantidade de vértices/triângulos e memória estimada da geometria entre Face Culling, Greedy Meshing e Binary Greedy Meshing, em diferentes tamanhos de chunk e regiões.
+O benchmark original roda sem abrir janela ou inicializar a GPU. Ele compara geração do mundo, tempo de construção das malhas, quantidade de vértices/triângulos e memória estimada da geometria entre Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM, em diferentes tamanhos de chunk e regiões.
 
 ```powershell
 cargo run --release -- --benchmark
@@ -118,7 +129,7 @@ cargo run --release -- --benchmark-boundary-update
 
 O bloco é removido junto à face positiva de X. O teste reconstrói a malha do chunk alterado e a dos seis vizinhos ortogonais carregados, reproduzindo a política de invalidação usada atualmente pelo streaming. A configuração do teste mantém os seis vizinhos disponíveis. O resultado é salvo em `benchmark_boundary_update.csv`.
 
-Ambos os testes executam Face Culling, Greedy Meshing e Binary Greedy Meshing e registram a quantidade de repetições, de chunks reconstruídos, tempo mediano, vértices, triângulos e memória estimada da geometria.
+Ambos os testes executam Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM e registram a quantidade de repetições, de chunks reconstruídos, tempo mediano, vértices, triângulos e memória estimada da geometria.
 
 ### Benchmark de construção paralela
 
@@ -128,7 +139,7 @@ Para comparar a construção das malhas com diferentes quantidades de threads:
 cargo run --release -- --benchmark-parallel
 ```
 
-O teste usa uma região de 17 × 17 chunks (289 chunks), compara Face Culling, Greedy Meshing e Binary Greedy Meshing e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV registra a quantidade de repetições. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
+O teste usa uma região de 17 × 17 chunks (289 chunks), compara Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV registra a quantidade de repetições. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
 
 ### Benchmark de atualização com GPU
 
@@ -138,7 +149,7 @@ Para medir também a etapa gráfica da atualização, incluindo alocação dos b
 cargo run --release -- --benchmark-gpu --repeats 20
 ```
 
-Esse benchmark não abre janela: cria uma instância wgpu sem superfície, seleciona um adaptador e cria um dispositivo gráfico. Para os cenários de atualização parcial e de fronteira, ele compara Face Culling, Greedy Meshing e Binary Greedy Meshing e registra separadamente:
+Esse benchmark não abre janela: cria uma instância wgpu sem superfície, seleciona um adaptador e cria um dispositivo gráfico. Para os cenários de atualização parcial e de fronteira, ele compara Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM e registra separadamente:
 
 - Tempo de construção da malha na CPU.
 - Tempo de criação dos buffers de vértices e índices na GPU.
@@ -198,7 +209,7 @@ Não existe personagem no mundo: os controles movem somente a câmera de inspeç
 ## Arquitetura
 
 - `src/world`: coordenadas, blocos, chunks, gerenciador do mundo e geração.
-- `src/mesh`: Face Culling, Greedy Meshing, Binary Greedy Meshing e definição dos vértices.
+- `src/mesh`: Face Culling, Greedy Meshing, Binary Greedy Meshing, SBGM e definição dos vértices.
 - `src/renderer`: câmera, pipelines wgpu e buffers por chunk.
 - `src/app`: inicialização, janela, entrada e ciclo principal.
 - `src/benchmark.rs`: benchmark reproduzível das etapas de CPU.

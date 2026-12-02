@@ -333,7 +333,7 @@ try {
 
     $Report = [ordered]@{
         format = "teste_craicao_benchmark_report"
-        schema_version = 1
+        schema_version = 2
         generated_at_utc = [DateTime]::UtcNow.ToString("o")
         project = "Teste_craicao"
         repetitions = $Repeats
@@ -372,7 +372,7 @@ try {
 
     # Reabre o relatorio para validar JSON e conferir se todas as secoes estao presentes.
     $ParsedReport = Get-Content -LiteralPath $ReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($ParsedReport.schema_version -ne 1) {
+    if ($ParsedReport.schema_version -ne 2) {
         throw "O relatorio JSON nao passou na validacao do schema."
     }
     foreach ($Section in $BenchmarkSections) {

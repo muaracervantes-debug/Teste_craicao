@@ -197,16 +197,17 @@ pub(super) fn run(repeats: usize) -> Result<(), String> {
             }
 
             let fields: Vec<&str> = values.split(',').collect();
-            if fields.len() != 7 {
+            if fields.len() != 8 {
                 return Err(format!(
-                    "O processo de RAM retornou {} campos; eram esperados 7: {values}",
+                    "O processo de RAM retornou {} campos; eram esperados 8: {values}",
                     fields.len()
                 ));
             }
 
             let process_peak_bytes = parse_u64(fields[4], "pico de RAM")?;
             let peak_additional_bytes = parse_u64(fields[6], "RAM adicional")?;
-            let ram_after_drop_delta_bytes = parse_u64(fields[7], "RAM retida após liberar malhas")?;
+            let ram_after_drop_delta_bytes =
+                parse_u64(fields[7], "RAM retida após liberar malhas")?;
             let row = format!(
                 "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3}",
                 config.chunk_size,

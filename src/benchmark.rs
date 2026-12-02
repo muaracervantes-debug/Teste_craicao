@@ -40,33 +40,22 @@ impl MeshTotals {
 }
 
 fn measure_mesh(world: &World, mode: MeshingMode) -> (Duration, MeshTotals) {
-    let started = Instant::now();
-    let mut totals = MeshTotals::default();
     let total_chunks = world.chunk_count();
-
     eprintln!(
         "[benchmark] iniciando {} em {} chunks",
         mode.as_str(),
         total_chunks
     );
 
-    for (index, chunk) in world.chunks().enumerate() {
-        // Registra progresso em intervalos curtos para identificar em qual
-        // trecho o processo para, sem gerar uma linha para cada chunk.
-        if index == 0 || (index + 1) % 8 == 0 || index + 1 == total_chunks {
-            eprintln!(
-                "[benchmark] {}: iniciando chunk {}/{}",
-                mode.as_str(),
-                index + 1,
-                total_chunks
-            );
-        }
-
+    let started = Instant::now();
+    let mut totals = MeshTotals::default();
+    for chunk in world.chunks() {
         totals.include(ChunkMesh::build_with_mode(chunk, world, mode));
     }
+    let elapsed = started.elapsed();
 
     eprintln!("[benchmark] {} concluído", mode.as_str());
-    (started.elapsed(), totals)
+    (elapsed, totals)
 }
 
 pub(super) fn median(mut samples: Vec<Duration>) -> Duration {
@@ -107,6 +96,7 @@ pub fn run(repeats: usize) {
         MeshingMode::FaceCulling,
         MeshingMode::Greedy,
         MeshingMode::BinaryGreedy,
+        MeshingMode::StreamingBinaryGreedy,
     ];
 
     eprintln!("[benchmark] iniciado; repetições por configuração: {repeats}");
@@ -140,9 +130,9 @@ pub fn run(repeats: usize) {
         );
 
         let mut generation_samples = Vec::with_capacity(repeats);
-        let mut mesh_samples: [Vec<Duration>; 3] =
+        let mut mesh_samples: [Vec<Duration>; 4] =
             std::array::from_fn(|_| Vec::with_capacity(repeats));
-        let mut mesh_totals = [MeshTotals::default(); 3];
+        let mut mesh_totals = [MeshTotals::default(); 4];
         let mut chunk_count = 0usize;
 
         for iteration in 0..repeats {

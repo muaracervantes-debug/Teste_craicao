@@ -49,6 +49,7 @@ pub(super) fn run(repeats: usize) {
         MeshingMode::FaceCulling,
         MeshingMode::Greedy,
         MeshingMode::BinaryGreedy,
+        MeshingMode::StreamingBinaryGreedy,
     ] {
         let mut serial_mesh_phase_ms = None;
         let mut serial_end_to_end_ms = None;

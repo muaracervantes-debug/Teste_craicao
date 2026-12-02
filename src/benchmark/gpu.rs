@@ -13,8 +13,8 @@ use super::{BenchmarkTerrain, MeshTotals, find_update_target, update_neighbor_ch
 
 const UPDATE_CONFIG: WorldConfig = WorldConfig {
     chunk_size: 16,
-    layer_height: 36,
-    chunk_radius: 4,
+    layer_height: 64,
+    chunk_radius: 1,
 };
 const GPU_WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -62,7 +62,7 @@ fn run_inner(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let file = File::create("benchmark_gpu_update_results.csv")
         .map_err(|error| format!("Não foi possível criar o CSV: {error}"))?;
     let mut csv = BufWriter::new(file);
-    let header = "scenario,adapter,backend,device_type,chunk_size,layer_height,terrain_mode,terrain_seed,radius,total_chunks,mode,affected_chunks,repeats,warmup_runs,cpu_mesh_median_ms,gpu_buffer_create_median_ms,gpu_write_submit_wait_median_ms,total_update_median_ms,cpu_geometry_bytes,gpu_buffer_bytes,vertices,triangles,effective_upload_mib_per_s";
+    let header = "scenario,adapter,backend,device_type,chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,total_chunks,mode,affected_chunks,repeats,warmup_runs,cpu_mesh_median_ms,gpu_buffer_create_median_ms,gpu_write_submit_wait_median_ms,total_update_median_ms,cpu_geometry_bytes,gpu_buffer_bytes,vertices,triangles,effective_upload_mib_per_s";
     println!("{header}");
     writeln!(csv, "{header}")
         .map_err(|error| format!("Não foi possível escrever o cabeçalho do CSV: {error}"))?;
@@ -171,6 +171,8 @@ fn run_scenario(
     changed_position: BlockPos,
     chunks_to_rebuild: &[ChunkCoord],
 ) -> Result<(), String> {
+    let shape = terrain.world_shape(config)?;
+
     if world.get_block(changed_position) != BlockId::Ground {
         return Err(format!(
             "A posição de teste {changed_position:?} não contém um bloco sólido."
@@ -228,7 +230,7 @@ fn run_scenario(
         };
 
         let row = format!(
-            "{},{},{},{},{},{},{},{},{},{},{},{},{},1,{:.3},{:.3},{:.3},{:.3},{},{},{},{},{:.3}",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},1,{:.3},{:.3},{:.3},{:.3},{},{},{},{},{:.3}",
             scenario,
             csv_escape(adapter_name),
             backend,
@@ -237,7 +239,12 @@ fn run_scenario(
             config.layer_height,
             terrain.mode_name(),
             terrain.seed(),
-            config.chunk_radius,
+            shape.width_blocks,
+            shape.depth_blocks,
+            shape.height_blocks,
+            shape.chunks_x,
+            shape.chunks_z,
+            shape.chunks_y,
             world.chunk_count(),
             mode.as_str(),
             chunks_to_rebuild.len(),

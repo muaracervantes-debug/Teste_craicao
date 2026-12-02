@@ -265,8 +265,8 @@ try {
         if ($TerrainHeight -lt 1 -or $TerrainHeight -gt 512) {
             throw "BENCHMARK_TERRAIN_HEIGHT deve ficar entre 1 e 512."
         }
-        if ($TerrainHeight -lt 33) {
-            throw "O conjunto completo de benchmarks exige BENCHMARK_TERRAIN_HEIGHT de pelo menos 33 para manter tres camadas verticais de chunks nos testes de atualizacao."
+        if ($TerrainHeight -lt 64) {
+            throw "O conjunto completo de benchmarks exige BENCHMARK_TERRAIN_HEIGHT de pelo menos 64 para manter dimensoes equivalentes nos testes de chunks 8, 16 e 32 e tres camadas verticais nos testes de atualizacao."
         }
     }
 

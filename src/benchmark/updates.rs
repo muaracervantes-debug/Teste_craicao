@@ -138,6 +138,7 @@ fn run_scenario_with_world(
         MeshingMode::FaceCulling,
         MeshingMode::Greedy,
         MeshingMode::BinaryGreedy,
+        MeshingMode::StreamingBinaryGreedy,
     ] {
         let mut samples = Vec::with_capacity(repeats);
         let mut last_totals = MeshTotals::default();

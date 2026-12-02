@@ -143,7 +143,7 @@ pub(super) fn run(repeats: usize) -> Result<(), String> {
         .map_err(|error| format!("Não foi possível criar benchmark_memory.csv: {error}"))?;
     let mut csv = BufWriter::new(file);
 
-    let header = "chunk_size,layer_height,radius,chunks,mode,passes,sample_interval_ms,world_block_storage_bytes,mesh_output_bytes,mesh_output_capacity_bytes,process_ram_before_bytes,process_ram_peak_bytes,process_ram_after_drop_bytes,peak_additional_ram_bytes,process_ram_peak_mib,peak_additional_ram_mib";
+    let header = "chunk_size,layer_height,radius,chunks,mode,passes,sample_interval_ms,world_block_storage_bytes,mesh_output_bytes,mesh_output_capacity_bytes,process_ram_before_bytes,process_ram_peak_bytes,process_ram_after_drop_bytes,peak_additional_ram_bytes,ram_after_drop_delta_bytes,process_ram_peak_mib,peak_additional_ram_mib,ram_after_drop_delta_mib";
     println!("{header}");
     writeln!(csv, "{header}")
         .map_err(|error| format!("Não foi possível escrever o cabeçalho do CSV: {error}"))?;
@@ -206,8 +206,9 @@ pub(super) fn run(repeats: usize) -> Result<(), String> {
 
             let process_peak_bytes = parse_u64(fields[4], "pico de RAM")?;
             let peak_additional_bytes = parse_u64(fields[6], "RAM adicional")?;
+            let ram_after_drop_delta_bytes = parse_u64(fields[7], "RAM retida após liberar malhas")?;
             let row = format!(
-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3}",
                 config.chunk_size,
                 config.layer_height,
                 config.chunk_radius,
@@ -222,8 +223,10 @@ pub(super) fn run(repeats: usize) -> Result<(), String> {
                 fields[4],
                 fields[5],
                 fields[6],
+                fields[7],
                 process_peak_bytes as f64 / (1024.0 * 1024.0),
-                peak_additional_bytes as f64 / (1024.0 * 1024.0)
+                peak_additional_bytes as f64 / (1024.0 * 1024.0),
+                ram_after_drop_delta_bytes as f64 / (1024.0 * 1024.0)
             );
 
             println!("{row}");
@@ -315,17 +318,20 @@ pub(super) fn run_worker(args: &[String]) -> Result<(), String> {
 
     let (process_ram_after_drop_bytes, process_ram_peak_bytes) = sampler.stop_and_read();
     let peak_additional_ram_bytes = process_ram_peak_bytes.saturating_sub(process_ram_before_bytes);
+    let ram_after_drop_delta_bytes =
+        process_ram_after_drop_bytes.saturating_sub(process_ram_before_bytes);
 
     // A linha é consumida pelo processo pai; mensagens de diagnóstico vão para stderr.
     println!(
-        "{},{},{},{},{},{},{}",
+        "{},{},{},{},{},{},{},{}",
         world_block_storage_bytes,
         mesh_output_bytes,
         mesh_output_capacity_bytes,
         process_ram_before_bytes,
         process_ram_peak_bytes,
         process_ram_after_drop_bytes,
-        peak_additional_ram_bytes
+        peak_additional_ram_bytes,
+        ram_after_drop_delta_bytes
     );
 
     Ok(())
@@ -351,6 +357,7 @@ mod tests {
     fn ram_increase_never_underflows_when_process_memory_falls() {
         assert_eq!(900_u64.saturating_sub(1_000), 0);
         assert_eq!(1_200_u64.saturating_sub(1_000), 200);
+        assert_eq!(1_050_u64.saturating_sub(1_000), 50);
     }
 
     #[test]

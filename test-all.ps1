@@ -134,7 +134,7 @@ function Import-BenchmarkSection {
     foreach ($RequiredColumn in @(
         "terrain_mode", "terrain_seed",
         "world_width_blocks", "world_depth_blocks", "world_height_blocks",
-        "chunks_x", "chunks_z", "chunks_y"
+        "chunk_size", "chunks_x", "chunks_z", "chunks_y"
     )) {
         if ($Headers -notcontains $RequiredColumn) {
             throw "A secao '$Key' nao possui a coluna obrigatoria '$RequiredColumn'."
@@ -163,6 +163,13 @@ function Import-BenchmarkSection {
             [long]$Row.world_depth_blocks -ne 128 -or
             [long]$Row.world_height_blocks -ne [long]$script:ExpectedWorldHeight) {
             throw "Dimensoes do mundo incorretas em '$FileName': esperado 128 x 128 x $($script:ExpectedWorldHeight), encontrado $($Row.world_width_blocks) x $($Row.world_depth_blocks) x $($Row.world_height_blocks)."
+        }
+
+        $ChunkSize = [long]$Row.chunk_size
+        if ([long]$Row.chunks_x * $ChunkSize -ne [long]$Row.world_width_blocks -or
+            [long]$Row.chunks_z * $ChunkSize -ne [long]$Row.world_depth_blocks -or
+            [long]$Row.chunks_y * $ChunkSize -ne [long]$Row.world_height_blocks) {
+            throw "Dimensoes nao correspondem ao tamanho dos chunks em '$FileName': chunk $ChunkSize; grade $($Row.chunks_x)x$($Row.chunks_z)x$($Row.chunks_y)."
         }
 
         $ExpectedChunkCount = [long]$Row.chunks_x * [long]$Row.chunks_z * [long]$Row.chunks_y

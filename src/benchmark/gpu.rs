@@ -191,7 +191,11 @@ fn run_scenario(
         chunks_to_rebuild.len()
     );
 
-    for mode in [MeshingMode::FaceCulling, MeshingMode::Greedy] {
+    for mode in [
+        MeshingMode::FaceCulling,
+        MeshingMode::Greedy,
+        MeshingMode::BinaryGreedy,
+    ] {
         // Uma execução descartada aquece os caminhos do driver e do alocador.
         run_one_iteration(gpu, world, changed_position, chunks_to_rebuild, mode)?;
         let mut samples = TimingSamples::default();

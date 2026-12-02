@@ -151,6 +151,7 @@ impl BenchmarkTerrain {
         if BENCHMARK_WORLD_WIDTH_BLOCKS % config.chunk_size != 0
             || BENCHMARK_WORLD_DEPTH_BLOCKS % config.chunk_size != 0
             || config.layer_height % config.chunk_size != 0
+            || config.layer_height % 32 != 0
         {
             return Err(format!(
                 "O chunk de tamanho {} não divide exatamente o mundo de benchmark {}x{}x{}. Use tamanhos que dividam as três dimensões.",

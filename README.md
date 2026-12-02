@@ -191,7 +191,7 @@ Esse teste requer um adaptador gráfico disponível e não mede rasterização, 
 cargo run --release -- --benchmark-all --repeats 20
 ```
 
-Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os seis resultados são gravados em CSV na pasta raiz.
+Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela, medição de RAM e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os seis resultados são gravados em CSV na pasta raiz.
 
 ### Executar toda a validação com um comando
 
@@ -207,8 +207,8 @@ O script `test-all.ps1` executa, em sequência:
 2. Testes automatizados com `cargo test --all-targets`.
 3. Verificação de compilação com `cargo check --all-targets`.
 4. Build Release para Windows.
-5. Todos os cinco conjuntos de benchmarks, incluindo GPU.
-6. Verificação de que os cinco CSVs foram gerados e contêm resultados do SBGM.
+5. Todos os seis conjuntos de benchmarks, incluindo RAM e GPU.
+6. Verificação de que os seis CSVs foram gerados e contêm resultados do SBGM.
 
 O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
 

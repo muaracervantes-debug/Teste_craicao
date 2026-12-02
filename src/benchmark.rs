@@ -1,4 +1,5 @@
 mod gpu;
+mod memory;
 mod parallel;
 mod updates;
 
@@ -233,10 +234,19 @@ pub fn run_gpu(repeats: usize) -> Result<(), String> {
     gpu::run(repeats)
 }
 
+pub fn run_memory(repeats: usize) -> Result<(), String> {
+    memory::run(repeats)
+}
+
+pub fn run_memory_worker(args: &[String]) -> Result<(), String> {
+    memory::run_worker(args)
+}
+
 pub fn run_all(repeats: usize) -> Result<(), String> {
     run(repeats);
     run_partial_update(repeats);
     run_boundary_update(repeats);
     run_parallel(repeats);
+    run_memory(repeats)?;
     run_gpu(repeats)
 }

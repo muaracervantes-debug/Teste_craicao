@@ -45,7 +45,11 @@ pub(super) fn run(repeats: usize) {
         THREAD_COUNTS
     );
 
-    for mode in [MeshingMode::FaceCulling, MeshingMode::Greedy] {
+    for mode in [
+        MeshingMode::FaceCulling,
+        MeshingMode::Greedy,
+        MeshingMode::BinaryGreedy,
+    ] {
         let mut serial_mesh_phase_ms = None;
         let mut serial_end_to_end_ms = None;
         let mut reference_totals = None;

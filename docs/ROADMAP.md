@@ -40,6 +40,7 @@
 - [x] Persistência em arquivos versionados por chunk, com validação de cabeçalho/checksum e restauração de configuração/centro da região.
 - [x] Terreno procedural determinístico por heightmap fractal (fBm), combinando elevações amplas, colinas e detalhes em múltiplas escalas; modo plano preservado como padrão.
 - [x] Benchmarks CPU, atualização, paralelismo, RAM e GPU configuráveis para terreno plano ou procedural, com seed/altura registrados nos CSVs.
+- [x] Normalizar as comparações de chunk 8, 16 e 32 para a mesma região física de 128 × 128 × altura, registrando dimensões e contagem real de chunks nos CSVs e no relatório JSON.
 - [x] Recalcular somente o chunk carregado/descarregado e seus seis vizinhos imediatos para atualizar faces de fronteira.
 - [ ] LOD e outras otimizações somente quando os benchmarks justificarem.
 - [ ] Origem flutuante antes de ampliar o mundo para coordenadas muito distantes.

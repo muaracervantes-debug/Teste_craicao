@@ -976,9 +976,7 @@ mod tests {
         }
 
         let chunk = world.get_chunk(ChunkCoord::new(0, 1, 0)).unwrap();
-        let sbgm = ChunkMesh::build_with_mode(
-            chunk, &world, MeshingMode::StreamingBinaryGreedy,
-        );
+        let sbgm = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::StreamingBinaryGreedy);
 
         assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
         assert_no_overlapping_quads(&sbgm);
@@ -993,9 +991,7 @@ mod tests {
         };
         let world = generate_world(config);
         let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
-        let sbgm = ChunkMesh::build_with_mode(
-            chunk, &world, MeshingMode::StreamingBinaryGreedy,
-        );
+        let sbgm = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::StreamingBinaryGreedy);
 
         assert_eq!(sbgm.quad_count(), 6);
         assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
@@ -1011,9 +1007,7 @@ mod tests {
 
         let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
         let greedy = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::Greedy);
-        let sbgm = ChunkMesh::build_with_mode(
-            chunk, &world, MeshingMode::StreamingBinaryGreedy,
-        );
+        let sbgm = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::StreamingBinaryGreedy);
 
         assert_eq!(sbgm.indices, greedy.indices);
         assert_eq!(sbgm.geometry_bytes(), greedy.geometry_bytes());

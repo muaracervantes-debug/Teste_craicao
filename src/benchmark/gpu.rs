@@ -6,17 +6,16 @@ use std::{
 
 use crate::{
     mesh::{ChunkMesh, MeshingMode, Vertex},
-    world::{BlockId, BlockPos, ChunkCoord, World, WorldConfig, generate_world},
+    world::{BlockId, BlockPos, ChunkCoord, World, WorldConfig, TerrainMode},
 };
 
-use super::MeshTotals;
+use super::{BenchmarkTerrain, MeshTotals, find_update_target, update_neighbor_chunks};
 
 const UPDATE_CONFIG: WorldConfig = WorldConfig {
     chunk_size: 16,
     layer_height: 36,
     chunk_radius: 4,
 };
-const CENTER_CHUNK: ChunkCoord = ChunkCoord::new(0, 1, 0);
 const GPU_WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct GpuContext {
@@ -42,11 +41,11 @@ struct TimingSamples {
     geometry_bytes: usize,
 }
 
-pub(super) fn run(repeats: usize) -> Result<(), String> {
-    run_inner(repeats)
+pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
+    run_inner(repeats, terrain)
 }
 
-fn run_inner(repeats: usize) -> Result<(), String> {
+fn run_inner(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     eprintln!("[benchmark-gpu] inicializando adaptador e dispositivo wgpu.");
     let gpu = pollster::block_on(create_gpu_context())?;
     let adapter_info = gpu.adapter.get_info();
@@ -63,16 +62,22 @@ fn run_inner(repeats: usize) -> Result<(), String> {
     let file = File::create("benchmark_gpu_update_results.csv")
         .map_err(|error| format!("Não foi possível criar o CSV: {error}"))?;
     let mut csv = BufWriter::new(file);
-    let header = "scenario,adapter,backend,device_type,chunk_size,layer_height,radius,total_chunks,mode,affected_chunks,repeats,warmup_runs,cpu_mesh_median_ms,gpu_buffer_create_median_ms,gpu_write_submit_wait_median_ms,total_update_median_ms,cpu_geometry_bytes,gpu_buffer_bytes,vertices,triangles,effective_upload_mib_per_s";
+    let header = "scenario,adapter,backend,device_type,chunk_size,layer_height,terrain_mode,terrain_seed,radius,total_chunks,mode,affected_chunks,repeats,warmup_runs,cpu_mesh_median_ms,gpu_buffer_create_median_ms,gpu_write_submit_wait_median_ms,total_update_median_ms,cpu_geometry_bytes,gpu_buffer_bytes,vertices,triangles,effective_upload_mib_per_s";
     println!("{header}");
     writeln!(csv, "{header}")
         .map_err(|error| format!("Não foi possível escrever o cabeçalho do CSV: {error}"))?;
 
-    let mut world = generate_world(UPDATE_CONFIG);
-    let size = UPDATE_CONFIG.chunk_size;
+    let config = terrain.apply_config(UPDATE_CONFIG)?;
+    let mut world = terrain.generate_world(config)?;
+    eprintln!(
+        "[benchmark-gpu] terreno {} | seed {} | altura {}",
+        terrain.mode_name(),
+        terrain.seed(),
+        config.layer_height
+    );
 
-    let partial_position = block_position(CENTER_CHUNK, [size / 2, size / 2, size / 2]);
-    let partial_chunks = vec![CENTER_CHUNK];
+    let (partial_center, partial_position) = find_update_target(&world, config, false)?;
+    let partial_chunks = vec![partial_center];
     run_scenario(
         &gpu,
         &mut world,
@@ -81,24 +86,16 @@ fn run_inner(repeats: usize) -> Result<(), String> {
         &format!("{:?}", adapter_info.backend),
         &format!("{:?}", adapter_info.device_type),
         repeats,
+        config,
+        terrain,
         "partial_chunk",
         partial_position,
         &partial_chunks,
     )?;
 
-    let boundary_position = block_position(CENTER_CHUNK, [size - 1, size / 2, size / 2]);
-    let neighbor_offsets = [
-        (-1, 0, 0),
-        (1, 0, 0),
-        (0, -1, 0),
-        (0, 1, 0),
-        (0, 0, -1),
-        (0, 0, 1),
-    ];
-    let mut boundary_chunks = vec![CENTER_CHUNK];
-    boundary_chunks.extend(neighbor_offsets.map(|(x, y, z)| {
-        ChunkCoord::new(CENTER_CHUNK.x + x, CENTER_CHUNK.y + y, CENTER_CHUNK.z + z)
-    }));
+    let (boundary_center, boundary_position) = find_update_target(&world, config, true)?;
+    let mut boundary_chunks = vec![boundary_center];
+    boundary_chunks.extend(update_neighbor_chunks(boundary_center));
     run_scenario(
         &gpu,
         &mut world,
@@ -107,6 +104,8 @@ fn run_inner(repeats: usize) -> Result<(), String> {
         &format!("{:?}", adapter_info.backend),
         &format!("{:?}", adapter_info.device_type),
         repeats,
+        config,
+        terrain,
         "boundary_and_neighbors",
         boundary_position,
         &boundary_chunks,
@@ -166,6 +165,8 @@ fn run_scenario(
     backend: &str,
     device_type: &str,
     repeats: usize,
+    config: WorldConfig,
+    terrain: BenchmarkTerrain,
     scenario: &str,
     changed_position: BlockPos,
     chunks_to_rebuild: &[ChunkCoord],
@@ -227,14 +228,16 @@ fn run_scenario(
         };
 
         let row = format!(
-            "{},{},{},{},{},{},{},{},{},{},{},1,{:.3},{:.3},{:.3},{:.3},{},{},{},{},{:.3}",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},1,{:.3},{:.3},{:.3},{:.3},{},{},{},{},{:.3}",
             scenario,
             csv_escape(adapter_name),
             backend,
             device_type,
-            UPDATE_CONFIG.chunk_size,
-            UPDATE_CONFIG.layer_height,
-            UPDATE_CONFIG.chunk_radius,
+            config.chunk_size,
+            config.layer_height,
+            terrain.mode_name(),
+            terrain.seed(),
+            config.chunk_radius,
             world.chunk_count(),
             mode.as_str(),
             chunks_to_rebuild.len(),
@@ -400,15 +403,6 @@ fn validate_buffer_size(device: &wgpu::Device, size: usize) -> Result<(), String
     Ok(())
 }
 
-fn block_position(coord: ChunkCoord, local: [i32; 3]) -> BlockPos {
-    let origin = coord.origin_with_size(UPDATE_CONFIG.chunk_size);
-    BlockPos::new(
-        origin.x + local[0],
-        origin.y + local[1],
-        origin.z + local[2],
-    )
-}
-
 fn median_ms(samples: &[Duration]) -> f64 {
     let mut sorted = samples.to_vec();
     sorted.sort_unstable();
@@ -432,30 +426,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_scenario_targets_seven_loaded_chunks_at_boundary() {
-        let world = generate_world(UPDATE_CONFIG);
-        let size = UPDATE_CONFIG.chunk_size;
-        let position = block_position(CENTER_CHUNK, [size - 1, size / 2, size / 2]);
-        let offsets = [
-            (-1, 0, 0),
-            (1, 0, 0),
-            (0, -1, 0),
-            (0, 1, 0),
-            (0, 0, -1),
-            (0, 0, 1),
-        ];
+    fn procedural_update_targets_are_valid() {
+        let terrain = BenchmarkTerrain::new(TerrainMode::Heightmap, 2026, Some(64));
+        let config = terrain.apply_config(UPDATE_CONFIG).unwrap();
+        let world = terrain.generate_world(config).unwrap();
 
-        assert_eq!(world.get_block(position), BlockId::Ground);
-        for (x, y, z) in offsets {
-            assert!(
-                world
-                    .get_chunk(ChunkCoord::new(
-                        CENTER_CHUNK.x + x,
-                        CENTER_CHUNK.y + y,
-                        CENTER_CHUNK.z + z
-                    ))
-                    .is_some()
-            );
+        for boundary_x in [false, true] {
+            let (center, position) = find_update_target(&world, config, boundary_x).unwrap();
+            assert_eq!(world.get_block(position), BlockId::Ground);
+            for neighbor in update_neighbor_chunks(center) {
+                assert!(world.get_chunk(neighbor).is_some());
+            }
         }
     }
 

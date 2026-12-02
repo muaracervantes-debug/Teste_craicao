@@ -192,6 +192,19 @@ Esse teste requer um adaptador gráfico disponível e não mede rasterização, 
 cargo run --release -- --benchmark-all --repeats 20
 ```
 
+Para comparar os mesmos benchmarks em terreno procedural (em vez do terreno plano padrão), configure o modo, a seed e a altura máxima antes de executar:
+
+```powershell
+$env:TERRAIN_MODE = "procedural"
+$env:TERRAIN_SEED = "2026"
+$env:BENCHMARK_TERRAIN_HEIGHT = "64"
+cargo run --release -- --benchmark-all --repeats 20
+```
+
+O valor `heightmap` também pode ser usado em `TERRAIN_MODE`. O padrão de altura procedural do benchmark é 64 blocos quando `BENCHMARK_TERRAIN_HEIGHT` não é informado. Para executar o conjunto completo, a altura precisa ser de pelo menos 33 blocos: os benchmarks de atualização usam chunks de 16 blocos de altura e precisam de três camadas verticais para reconstruir o chunk alterado e seus seis vizinhos. Os CSVs identificam cada linha com `terrain_mode` e `terrain_seed`; `layer_height` registra a altura usada. A configuração de terreno é aplicada de forma uniforme nos testes de malhagem completa, atualizações, paralelismo, RAM e GPU.
+
+O relatório `benchmark_report.json` inclui um objeto `terrain` com modo, seed e altura máxima.
+
 Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela, medição de RAM e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os seis resultados são gravados em CSV na pasta raiz.
 
 ### Executar toda a validação com um comando

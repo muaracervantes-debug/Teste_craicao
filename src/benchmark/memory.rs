@@ -13,9 +13,11 @@ use std::{
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
+use super::BenchmarkTerrain;
+
 use crate::{
     mesh::{ChunkMesh, MeshingMode, Vertex},
-    world::{WorldConfig, generate_world},
+    world::WorldConfig,
 };
 
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(1);
@@ -136,27 +138,28 @@ impl RssSampler {
 
 /// Executa cada algoritmo em um processo separado para evitar interferência
 /// de páginas mantidas pelo alocador entre as medições.
-pub(super) fn run(repeats: usize) -> Result<(), String> {
+pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let executable = std::env::current_exe()
         .map_err(|error| format!("Não foi possível localizar o executável atual: {error}"))?;
     let file = File::create("benchmark_memory.csv")
         .map_err(|error| format!("Não foi possível criar benchmark_memory.csv: {error}"))?;
     let mut csv = BufWriter::new(file);
 
-    let header = "chunk_size,layer_height,radius,chunks,mode,passes,sample_interval_ms,world_block_storage_bytes,mesh_output_bytes,mesh_output_capacity_bytes,process_ram_before_bytes,process_ram_peak_bytes,process_ram_after_drop_bytes,peak_additional_ram_bytes,ram_after_drop_delta_bytes,process_ram_peak_mib,peak_additional_ram_mib,ram_after_drop_delta_mib";
+    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,radius,chunks,mode,passes,sample_interval_ms,world_block_storage_bytes,mesh_output_bytes,mesh_output_capacity_bytes,process_ram_before_bytes,process_ram_peak_bytes,process_ram_after_drop_bytes,peak_additional_ram_bytes,ram_after_drop_delta_bytes,process_ram_peak_mib,peak_additional_ram_mib,ram_after_drop_delta_mib";
     println!("{header}");
     writeln!(csv, "{header}")
         .map_err(|error| format!("Não foi possível escrever o cabeçalho do CSV: {error}"))?;
 
-    for config in CONFIGURATIONS {
-        config.validate().map_err(|error| {
-            format!("Configuração de memória inválida ({config:?}): {error}")
-        })?;
+    for base_config in CONFIGURATIONS {
+        let config = terrain.apply_config(base_config)?;
 
         for mode in MODES {
             eprintln!(
-                "[benchmark-memory] {} | chunk {} | raio {}",
+                "[benchmark-memory] {} | terreno {} | seed {} | altura {} | chunk {} | raio {}",
                 mode.as_str(),
+                terrain.mode_name(),
+                terrain.seed(),
+                config.layer_height,
                 config.chunk_size,
                 config.chunk_radius
             );
@@ -209,9 +212,11 @@ pub(super) fn run(repeats: usize) -> Result<(), String> {
             let ram_after_drop_delta_bytes =
                 parse_u64(fields[7], "RAM retida após liberar malhas")?;
             let row = format!(
-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3}",
                 config.chunk_size,
                 config.layer_height,
+                terrain.mode_name(),
+                terrain.seed(),
                 config.chunk_radius,
                 config.total_chunk_count(),
                 mode.as_str(),
@@ -244,7 +249,7 @@ pub(super) fn run(repeats: usize) -> Result<(), String> {
 
 /// Entrada interna do processo filho. A saída padrão contém uma linha CSV
 /// consumida pelo processo principal do benchmark.
-pub(super) fn run_worker(args: &[String]) -> Result<(), String> {
+pub(super) fn run_worker(args: &[String], terrain: BenchmarkTerrain) -> Result<(), String> {
     if args.len() != 5 {
         return Err(
             "Uso interno inválido: --benchmark-memory-worker <mode> <chunk_size> <layer_height> <radius> <passes>."
@@ -276,7 +281,7 @@ pub(super) fn run_worker(args: &[String]) -> Result<(), String> {
 
     // O mundo é criado antes da leitura-base para que seu armazenamento não
     // seja contabilizado como memória adicional da construção das malhas.
-    let world = generate_world(config);
+    let world = terrain.generate_world(config)?;
     let world_block_storage_bytes = world.memory_bytes() as u64;
     let sampler = RssSampler::start()?;
     thread::sleep(Duration::from_millis(5));

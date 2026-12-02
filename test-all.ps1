@@ -205,8 +205,41 @@ try {
         throw "Cargo nao foi encontrado. Instale o Rust e abra um terminal com cargo no PATH."
     }
 
+    $TerrainModeInput = if ([string]::IsNullOrWhiteSpace($env:TERRAIN_MODE)) { "flat" } else { $env:TERRAIN_MODE.Trim().ToLowerInvariant() }
+    if ($TerrainModeInput -eq "procedural") { $TerrainMode = "heightmap" }
+    elseif ($TerrainModeInput -in @("flat", "heightmap")) { $TerrainMode = $TerrainModeInput }
+    else { throw "TERRAIN_MODE invalido: '$TerrainModeInput'. Use flat, heightmap ou procedural." }
+
+    [uint32]$TerrainSeed = 2026
+    if (-not [string]::IsNullOrWhiteSpace($env:TERRAIN_SEED)) {
+        $ParsedSeed = [uint32]0
+        if (-not [uint32]::TryParse($env:TERRAIN_SEED, [ref]$ParsedSeed)) {
+            throw "TERRAIN_SEED invalida. Informe um inteiro entre 0 e 4294967295."
+        }
+        $TerrainSeed = $ParsedSeed
+    }
+
+    $TerrainHeight = $null
+    if ($TerrainMode -eq "heightmap") {
+        [int]$TerrainHeight = 64
+        if (-not [string]::IsNullOrWhiteSpace($env:BENCHMARK_TERRAIN_HEIGHT)) {
+            $ParsedHeight = 0
+            if (-not [int]::TryParse($env:BENCHMARK_TERRAIN_HEIGHT, [ref]$ParsedHeight)) {
+                throw "BENCHMARK_TERRAIN_HEIGHT invalida. Informe um inteiro entre 1 e 512."
+            }
+            $TerrainHeight = $ParsedHeight
+        }
+        if ($TerrainHeight -lt 1 -or $TerrainHeight -gt 512) {
+            throw "BENCHMARK_TERRAIN_HEIGHT deve ficar entre 1 e 512."
+        }
+        if ($TerrainHeight -lt 33) {
+            throw "O conjunto completo de benchmarks exige BENCHMARK_TERRAIN_HEIGHT de pelo menos 33 para manter tres camadas verticais de chunks nos testes de atualizacao."
+        }
+    }
+
     Write-Host "Projeto: $ProjectRoot"
     Write-Host "Repeticoes dos benchmarks: $Repeats"
+    Write-Host "Terreno: $TerrainMode | seed: $TerrainSeed | altura maxima: $TerrainHeight"
 
     # Formata o codigo e confirma que nao restaram diferencas de formatacao.
     Invoke-CargoStep -Name "Formatar codigo Rust" -Arguments @("fmt", "--all")
@@ -244,6 +277,11 @@ try {
         generated_at_utc = [DateTime]::UtcNow.ToString("o")
         project = "Teste_craicao"
         repetitions = $Repeats
+        terrain = [ordered]@{
+            mode = $TerrainMode
+            seed = $TerrainSeed
+            max_height = $TerrainHeight
+        }
         algorithms = @("face_culling", "greedy", "binary_greedy", "sbgm")
         hardware = Get-HardwareMetadata
         validation = [ordered]@{

@@ -8,10 +8,10 @@ use std::{
 
 use crate::{
     mesh::{ChunkMesh, MeshingMode},
-    world::{Chunk, World, WorldConfig, generate_world},
+    world::{Chunk, World, WorldConfig},
 };
 
-use super::{MeshTotals, median};
+use super::{BenchmarkTerrain, MeshTotals, median};
 
 const THREAD_COUNTS: [usize; 4] = [1, 2, 4, 8];
 const PARALLEL_CONFIG: WorldConfig = WorldConfig {
@@ -20,27 +20,21 @@ const PARALLEL_CONFIG: WorldConfig = WorldConfig {
     chunk_radius: 8,
 };
 
-pub(super) fn run(repeats: usize) {
-    let world = generate_world(PARALLEL_CONFIG);
-    let file = match File::create("benchmark_parallel_results.csv") {
-        Ok(file) => file,
-        Err(error) => {
-            eprintln!(
-                "[benchmark-parallel] não foi possível criar benchmark_parallel_results.csv: {error}"
-            );
-            return;
-        }
-    };
+pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
+    let config = terrain.apply_config(PARALLEL_CONFIG)?;
+    let world = terrain.generate_world(config)?;
+    let file = File::create("benchmark_parallel_results.csv")
+        .map_err(|error| format!("Não foi possível criar benchmark_parallel_results.csv: {error}"))?;
     let mut csv_file = BufWriter::new(file);
-    let header = "chunk_size,layer_height,radius,chunks,mode,repeats,threads,end_to_end_median_ms,mesh_phase_median_ms,serial_mesh_phase_ms,mesh_phase_speedup,mesh_phase_efficiency_pct,end_to_end_speedup,vertices,triangles,geometry_bytes";
+    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,radius,chunks,mode,repeats,threads,end_to_end_median_ms,mesh_phase_median_ms,serial_mesh_phase_ms,mesh_phase_speedup,mesh_phase_efficiency_pct,end_to_end_speedup,vertices,triangles,geometry_bytes";
     println!("{header}");
-    if let Err(error) = writeln!(csv_file, "{header}") {
-        eprintln!("[benchmark-parallel] erro ao escrever cabeçalho: {error}");
-        return;
-    }
+    writeln!(csv_file, "{header}").map_err(|error| format!("Erro ao escrever cabeçalho: {error}"))?;
 
     eprintln!(
-        "[benchmark-parallel] mundo preparado: {} chunks; threads testadas: {:?}; repetições: {repeats}",
+        "[benchmark-parallel] terreno {} | seed {} | altura {} | mundo preparado: {} chunks; threads testadas: {:?}; repetições: {repeats}",
+        terrain.mode_name(),
+        terrain.seed(),
+        config.layer_height,
         world.chunk_count(),
         THREAD_COUNTS
     );
@@ -99,10 +93,12 @@ pub(super) fn run(repeats: usize) {
             }
 
             let row = format!(
-                "{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.1},{:.3},{},{},{}",
-                PARALLEL_CONFIG.chunk_size,
-                PARALLEL_CONFIG.layer_height,
-                PARALLEL_CONFIG.chunk_radius,
+                "{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.1},{:.3},{},{},{}",
+                config.chunk_size,
+                config.layer_height,
+                terrain.mode_name(),
+                terrain.seed(),
+                config.chunk_radius,
                 world.chunk_count(),
                 mode.as_str(),
                 repeats,
@@ -119,19 +115,14 @@ pub(super) fn run(repeats: usize) {
             );
 
             println!("{row}");
-            if let Err(error) = writeln!(csv_file, "{row}") {
-                eprintln!("[benchmark-parallel] erro ao escrever resultado: {error}");
-                return;
-            }
+            writeln!(csv_file, "{row}").map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
         }
     }
 
-    if let Err(error) = csv_file.flush() {
-        eprintln!("[benchmark-parallel] erro ao finalizar CSV: {error}");
-        return;
-    }
+    csv_file.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
 
     eprintln!("[benchmark-parallel] resultados salvos em benchmark_parallel_results.csv");
+    Ok(())
 }
 
 /// Mede a reconstrução de todas as malhas CPU.

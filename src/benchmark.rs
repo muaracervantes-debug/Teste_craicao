@@ -12,8 +12,119 @@ use std::{
 
 use crate::{
     mesh::{ChunkMesh, MeshingMode},
-    world::{World, WorldConfig, generate_world},
+    world::{BlockId, BlockPos, ChunkCoord, TerrainMode, World, WorldConfig, generate_world_with_mode, MAX_LAYER_HEIGHT},
 };
+
+const DEFAULT_TERRAIN_SEED: u32 = 2026;
+const DEFAULT_PROCEDURAL_HEIGHT: i32 = 64;
+
+/// Configuração compartilhada por todos os benchmarks de terreno.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct BenchmarkTerrain {
+    mode: TerrainMode,
+    seed: u32,
+    procedural_height: Option<i32>,
+}
+
+impl BenchmarkTerrain {
+    pub(super) fn from_env() -> Result<Self, String> {
+        let mode_value = match std::env::var("TERRAIN_MODE") {
+            Ok(value) => value,
+            Err(std::env::VarError::NotPresent) => "flat".to_owned(),
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err("TERRAIN_MODE contém um valor que não é texto válido.".to_owned());
+            }
+        };
+
+        let mode = match mode_value.trim().to_ascii_lowercase().as_str() {
+            "flat" => TerrainMode::Flat,
+            "heightmap" | "procedural" => TerrainMode::Heightmap,
+            other => {
+                return Err(format!(
+                    "TERRAIN_MODE inválido: {other:?}. Use flat, heightmap ou procedural."
+                ));
+            }
+        };
+
+        let seed = match std::env::var("TERRAIN_SEED") {
+            Ok(value) => value.parse::<u32>().map_err(|_| {
+                format!("TERRAIN_SEED inválida: {value:?}. Informe um inteiro entre 0 e {}.", u32::MAX)
+            })?,
+            Err(std::env::VarError::NotPresent) => DEFAULT_TERRAIN_SEED,
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err("TERRAIN_SEED contém um valor que não é texto válido.".to_owned());
+            }
+        };
+
+        let procedural_height = if mode == TerrainMode::Heightmap {
+            let height = match std::env::var("BENCHMARK_TERRAIN_HEIGHT") {
+                Ok(value) => value.parse::<i32>().map_err(|_| {
+                    format!(
+                        "BENCHMARK_TERRAIN_HEIGHT inválida: {value:?}. Informe um inteiro entre 1 e {MAX_LAYER_HEIGHT}."
+                    )
+                })?,
+                Err(std::env::VarError::NotPresent) => DEFAULT_PROCEDURAL_HEIGHT,
+                Err(std::env::VarError::NotUnicode(_)) => {
+                    return Err(
+                        "BENCHMARK_TERRAIN_HEIGHT contém um valor que não é texto válido."
+                            .to_owned(),
+                    );
+                }
+            };
+
+            if !(1..=MAX_LAYER_HEIGHT).contains(&height) {
+                return Err(format!(
+                    "BENCHMARK_TERRAIN_HEIGHT fora do limite: {height}. Use um valor entre 1 e {MAX_LAYER_HEIGHT}."
+                ));
+            }
+            Some(height)
+        } else {
+            None
+        };
+
+        Ok(Self {
+            mode,
+            seed,
+            procedural_height,
+        })
+    }
+
+    #[cfg(test)]
+    fn new(mode: TerrainMode, seed: u32, procedural_height: Option<i32>) -> Self {
+        Self {
+            mode,
+            seed,
+            procedural_height,
+        }
+    }
+
+    pub(super) const fn mode_name(self) -> &'static str {
+        self.mode.as_str()
+    }
+
+    pub(super) const fn seed(self) -> u32 {
+        self.seed
+    }
+
+    pub(super) const fn max_height(self) -> Option<i32> {
+        self.procedural_height
+    }
+
+    pub(super) fn apply_config(self, mut config: WorldConfig) -> Result<WorldConfig, String> {
+        if let Some(height) = self.procedural_height {
+            config.layer_height = height;
+        }
+        config.validate().map_err(|error| {
+            format!("Configuração do benchmark inválida para terreno {} (seed {}): {error}", self.mode_name(), self.seed)
+        })?;
+        Ok(config)
+    }
+
+    pub(super) fn generate_world(self, config: WorldConfig) -> Result<World, String> {
+        let config = self.apply_config(config)?;
+        Ok(generate_world_with_mode(config, self.mode, self.seed))
+    }
+}
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct MeshTotals {
@@ -69,9 +180,83 @@ pub(super) fn median(mut samples: Vec<Duration>) -> Duration {
     }
 }
 
+/// Localiza deterministicamente um bloco sólido para os benchmarks de atualização.
+/// Mantém um chunk vertical intermediário para que os seis vizinhos ortogonais existam.
+pub(super) fn find_update_target(
+    world: &World,
+    config: WorldConfig,
+    boundary_x: bool,
+) -> Result<(ChunkCoord, BlockPos), String> {
+    if config.vertical_chunk_count() < 3 {
+        return Err(
+            "Os benchmarks de atualização exigem pelo menos três camadas verticais de chunks. Aumente BENCHMARK_TERRAIN_HEIGHT."
+                .to_owned(),
+        );
+    }
+    if config.chunk_radius < 1 {
+        return Err("Os benchmarks de atualização exigem chunk_radius de pelo menos 1.".to_owned());
+    }
+
+    let chunk_y = 1;
+    let radius = config.chunk_radius - 1;
+    let mut candidates = Vec::new();
+    for z in -radius..=radius {
+        for x in -radius..=radius {
+            candidates.push(ChunkCoord::new(x, chunk_y, z));
+        }
+    }
+    candidates.sort_unstable_by_key(|coord| (coord.x.abs() + coord.z.abs(), coord.z, coord.x));
+
+    for coord in candidates {
+        if world.get_chunk(coord).is_none() {
+            continue;
+        }
+        let origin = coord.origin_with_size(config.chunk_size);
+        let local_x_start = if boundary_x { config.chunk_size - 1 } else { 0 };
+        let local_x_end = if boundary_x { config.chunk_size } else { config.chunk_size };
+
+        for local_y in (0..config.chunk_size).rev() {
+            for local_z in 0..config.chunk_size {
+                for local_x in local_x_start..local_x_end {
+                    let position = BlockPos::new(
+                        origin.x + local_x,
+                        origin.y + local_y,
+                        origin.z + local_z,
+                    );
+                    if world.get_block(position) == BlockId::Ground {
+                        return Ok((coord, position));
+                    }
+                }
+            }
+        }
+    }
+
+    Err(if boundary_x {
+        "Não foi encontrado bloco sólido na face positiva de X de nenhum chunk interno. Tente outra seed ou aumente BENCHMARK_TERRAIN_HEIGHT.".to_owned()
+    } else {
+        "Não foi encontrado bloco sólido no segundo nível vertical dos chunks. Tente outra seed ou aumente BENCHMARK_TERRAIN_HEIGHT.".to_owned()
+    })
+}
+
+pub(super) fn update_neighbor_chunks(center: ChunkCoord) -> [ChunkCoord; 6] {
+    [
+        ChunkCoord::new(center.x - 1, center.y, center.z),
+        ChunkCoord::new(center.x + 1, center.y, center.z),
+        ChunkCoord::new(center.x, center.y - 1, center.z),
+        ChunkCoord::new(center.x, center.y + 1, center.z),
+        ChunkCoord::new(center.x, center.y, center.z - 1),
+        ChunkCoord::new(center.x, center.y, center.z + 1),
+    ]
+}
+
 /// Executa o benchmark original de geração e construção completa de malhas.
-pub fn run(repeats: usize) {
-    let configurations = [
+pub fn run(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    run_with_terrain(repeats, terrain)
+}
+
+fn run_with_terrain(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
+    let base_configurations = [
         WorldConfig {
             chunk_size: 8,
             layer_height: 4,
@@ -100,33 +285,27 @@ pub fn run(repeats: usize) {
         MeshingMode::StreamingBinaryGreedy,
     ];
 
-    eprintln!("[benchmark] iniciado; repetições por configuração: {repeats}");
+    eprintln!(
+        "[benchmark] iniciado; terreno: {} | seed: {} | altura máxima: {:?} | repetições: {repeats}",
+        terrain.mode_name(),
+        terrain.seed(),
+        terrain.max_height()
+    );
 
-    let file = match File::create("benchmark_results.csv") {
-        Ok(file) => file,
-        Err(error) => {
-            eprintln!("[benchmark] não foi possível criar benchmark_results.csv: {error}");
-            return;
-        }
-    };
+    let file = File::create("benchmark_results.csv")
+        .map_err(|error| format!("Não foi possível criar benchmark_results.csv: {error}"))?;
     let mut csv_file = BufWriter::new(file);
-    let header = "chunk_size,layer_height,radius,chunks,mode,repeats,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes";
+    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,radius,chunks,mode,repeats,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes";
     println!("{header}");
-    if let Err(error) = writeln!(csv_file, "{header}") {
-        eprintln!("[benchmark] erro ao escrever o cabeçalho do CSV: {error}");
-        return;
-    }
+    writeln!(csv_file, "{header}")
+        .map_err(|error| format!("Erro ao escrever o cabeçalho do CSV: {error}"))?;
 
-    for (config_index, config) in configurations.into_iter().enumerate() {
-        if let Err(error) = config.validate() {
-            eprintln!("Configuração ignorada ({config:?}): {error}");
-            continue;
-        }
-
+    for (config_index, base_config) in base_configurations.into_iter().enumerate() {
+        let config = terrain.apply_config(base_config)?;
         eprintln!(
             "[benchmark] configuração {}/{}: {:?}",
             config_index + 1,
-            configurations.len(),
+            base_configurations.len(),
             config
         );
 
@@ -144,7 +323,7 @@ pub fn run(repeats: usize) {
                 repeats
             );
             let generation_started = Instant::now();
-            let world = generate_world(config);
+            let world = terrain.generate_world(config)?;
             generation_samples.push(generation_started.elapsed());
             chunk_count = world.chunk_count();
 
@@ -177,9 +356,11 @@ pub fn run(repeats: usize) {
                 median(std::mem::take(&mut mesh_samples[mode_index])).as_secs_f64() * 1000.0;
             let totals = mesh_totals[mode_index];
             let row = format!(
-                "{},{},{},{},{},{},{:.3},{:.3},{},{},{}",
+                "{},{},{},{},{},{},{},{},{:.3},{:.3},{},{},{}",
                 config.chunk_size,
                 config.layer_height,
+                terrain.mode_name(),
+                terrain.seed(),
                 config.chunk_radius,
                 chunk_count,
                 mode.as_str(),
@@ -192,23 +373,20 @@ pub fn run(repeats: usize) {
             );
 
             println!("{row}");
-            if let Err(error) = writeln!(csv_file, "{row}") {
-                eprintln!("[benchmark] erro ao escrever os resultados no CSV: {error}");
-                return;
-            }
+            writeln!(csv_file, "{row}")
+                .map_err(|error| format!("Erro ao escrever os resultados: {error}"))?;
         }
 
         eprintln!(
             "[benchmark] configuração {}/{} concluída",
             config_index + 1,
-            configurations.len()
+            base_configurations.len()
         );
     }
 
-    if let Err(error) = csv_file.flush() {
-        eprintln!("[benchmark] erro ao finalizar benchmark_results.csv: {error}");
-        return;
-    }
+    csv_file
+        .flush()
+        .map_err(|error| format!("Erro ao finalizar benchmark_results.csv: {error}"))?;
     eprintln!(
         "[benchmark] CSV salvo em: {}",
         std::env::current_dir()
@@ -216,37 +394,85 @@ pub fn run(repeats: usize) {
             .unwrap_or_else(|_| "benchmark_results.csv".to_owned())
     );
     eprintln!("[benchmark] finalizado");
+    Ok(())
 }
 
-pub fn run_partial_update(repeats: usize) {
-    updates::run_partial_update(repeats);
+pub fn run_partial_update(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    updates::run_partial_update(repeats, terrain)
 }
 
-pub fn run_boundary_update(repeats: usize) {
-    updates::run_boundary_update(repeats);
+pub fn run_boundary_update(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    updates::run_boundary_update(repeats, terrain)
 }
 
-pub fn run_parallel(repeats: usize) {
-    parallel::run(repeats);
+pub fn run_parallel(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    parallel::run(repeats, terrain)
 }
 
 pub fn run_gpu(repeats: usize) -> Result<(), String> {
-    gpu::run(repeats)
+    let terrain = BenchmarkTerrain::from_env()?;
+    gpu::run(repeats, terrain)
 }
 
 pub fn run_memory(repeats: usize) -> Result<(), String> {
-    memory::run(repeats)
+    let terrain = BenchmarkTerrain::from_env()?;
+    memory::run(repeats, terrain)
 }
 
 pub fn run_memory_worker(args: &[String]) -> Result<(), String> {
-    memory::run_worker(args)
+    let terrain = BenchmarkTerrain::from_env()?;
+    memory::run_worker(args, terrain)
 }
 
 pub fn run_all(repeats: usize) -> Result<(), String> {
-    run(repeats);
-    run_partial_update(repeats);
-    run_boundary_update(repeats);
-    run_parallel(repeats);
-    run_memory(repeats)?;
-    run_gpu(repeats)
+    let terrain = BenchmarkTerrain::from_env()?;
+    run_with_terrain(repeats, terrain)?;
+    updates::run_partial_update(repeats, terrain)?;
+    updates::run_boundary_update(repeats, terrain)?;
+    parallel::run(repeats, terrain)?;
+    memory::run(repeats, terrain)?;
+    gpu::run(repeats, terrain)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn procedural_benchmark_overrides_height_for_every_configuration() {
+        let terrain = BenchmarkTerrain::new(TerrainMode::Heightmap, 2026, Some(64));
+        let config = terrain
+            .apply_config(WorldConfig {
+                chunk_size: 16,
+                layer_height: 4,
+                chunk_radius: 4,
+            })
+            .unwrap();
+
+        assert_eq!(config.layer_height, 64);
+        assert_eq!(config.vertical_chunk_count(), 4);
+    }
+
+    #[test]
+    fn update_target_is_solid_and_has_six_loaded_neighbors_on_procedural_terrain() {
+        let terrain = BenchmarkTerrain::new(TerrainMode::Heightmap, 2026, Some(64));
+        let base_config = WorldConfig {
+            chunk_size: 16,
+            layer_height: 36,
+            chunk_radius: 4,
+        };
+        let config = terrain.apply_config(base_config).unwrap();
+        let world = terrain.generate_world(base_config).unwrap();
+
+        for boundary_x in [false, true] {
+            let (center, position) = find_update_target(&world, config, boundary_x).unwrap();
+            assert_eq!(world.get_block(position), BlockId::Ground);
+            for neighbor in update_neighbor_chunks(center) {
+                assert!(world.get_chunk(neighbor).is_some());
+            }
+        }
+    }
 }

@@ -50,30 +50,20 @@ fn main() {
 
         eprintln!("[benchmark] quantidade de repetições: {repeats} (origem: {source})");
 
-        match mode.as_str() {
+        let result = match mode.as_str() {
             "--benchmark" => benchmark::run(repeats),
             "--benchmark-partial-update" => benchmark::run_partial_update(repeats),
             "--benchmark-boundary-update" => benchmark::run_boundary_update(repeats),
             "--benchmark-parallel" => benchmark::run_parallel(repeats),
-            "--benchmark-memory" => {
-                if let Err(error) = benchmark::run_memory(repeats) {
-                    eprintln!("[benchmark-memory] falha: {error}");
-                    std::process::exit(1);
-                }
-            }
-            "--benchmark-gpu" => {
-                if let Err(error) = benchmark::run_gpu(repeats) {
-                    eprintln!("[benchmark-gpu] falha: {error}");
-                    std::process::exit(1);
-                }
-            }
-            "--benchmark-all" => {
-                if let Err(error) = benchmark::run_all(repeats) {
-                    eprintln!("[benchmark-all] falha: {error}");
-                    std::process::exit(1);
-                }
-            }
+            "--benchmark-memory" => benchmark::run_memory(repeats),
+            "--benchmark-gpu" => benchmark::run_gpu(repeats),
+            "--benchmark-all" => benchmark::run_all(repeats),
             _ => unreachable!("Modo de benchmark filtrado anteriormente."),
+        };
+
+        if let Err(error) = result {
+            eprintln!("[benchmark] falha em {mode}: {error}");
+            std::process::exit(1);
         }
         return;
     }

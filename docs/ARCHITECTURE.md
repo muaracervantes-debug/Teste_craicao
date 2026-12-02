@@ -81,7 +81,7 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 
 ## Benchmark de geração e malhagem
 
-`cargo run --release -- --benchmark` executa medições de CPU sem inicializar a janela ou a GPU. O programa mede geração de mundo e construção de malhas com os quatro algoritmos em várias combinações de tamanho de chunk e raio. O resultado é CSV e usa a mediana de múltiplas execuções. O benchmark não mede upload, rasterização ou FPS.
+`cargo run --release -- --benchmark` executa medições de CPU sem inicializar a janela ou a GPU. O programa mede geração de mundo e construção de malhas com os quatro algoritmos em várias combinações de tamanho de chunk e raio. O resultado é CSV e usa a mediana de múltiplas execuções. Os benchmarks respeitam `TERRAIN_MODE`, `TERRAIN_SEED` e `BENCHMARK_TERRAIN_HEIGHT`: o modo padrão continua plano; `heightmap`/`procedural` aplica o mesmo gerador procedural e a mesma seed em malhagem completa, atualizações, paralelismo, RAM e GPU. A altura efetiva é registrada como `layer_height`, e o modo/seed aparecem em colunas próprias nos CSVs. Os benchmarks de atualização exigem pelo menos três camadas verticais e escolhem deterministicamente um bloco sólido dentro de um chunk interno com seis vizinhos carregados, em vez de presumir que uma coordenada fixa sempre contém terreno. O benchmark não mede upload, rasterização ou FPS.
 
 ## Benchmarks de atualização incremental
 

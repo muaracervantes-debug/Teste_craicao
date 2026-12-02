@@ -103,10 +103,14 @@ pub fn run(repeats: usize) {
             chunk_radius: 8,
         },
     ];
+    let modes = [
+        MeshingMode::FaceCulling,
+        MeshingMode::Greedy,
+        MeshingMode::BinaryGreedy,
+    ];
 
     eprintln!("[benchmark] iniciado; repetições por configuração: {repeats}");
 
-    // O arquivo é criado no diretório de trabalho de onde o comando Cargo foi executado.
     let file = match File::create("benchmark_results.csv") {
         Ok(file) => file,
         Err(error) => {
@@ -136,10 +140,9 @@ pub fn run(repeats: usize) {
         );
 
         let mut generation_samples = Vec::with_capacity(repeats);
-        let mut face_samples = Vec::with_capacity(repeats);
-        let mut greedy_samples = Vec::with_capacity(repeats);
-        let mut face_totals = MeshTotals::default();
-        let mut greedy_totals = MeshTotals::default();
+        let mut mesh_samples: [Vec<Duration>; 3] =
+            std::array::from_fn(|_| Vec::with_capacity(repeats));
+        let mut mesh_totals = [MeshTotals::default(); 3];
         let mut chunk_count = 0usize;
 
         for iteration in 0..repeats {
@@ -153,29 +156,21 @@ pub fn run(repeats: usize) {
             let world = generate_world(config);
             generation_samples.push(generation_started.elapsed());
             chunk_count = world.chunk_count();
+
             eprintln!(
                 "[benchmark] mundo gerado: {} chunks; iniciando cálculo das malhas",
                 chunk_count
             );
 
-            // Alterna a ordem para reduzir o viés causado por cache e aquecimento.
-            if iteration % 2 == 0 {
-                let (elapsed, totals) = measure_mesh(&world, MeshingMode::FaceCulling);
-                face_samples.push(elapsed);
-                face_totals = totals;
-
-                let (elapsed, totals) = measure_mesh(&world, MeshingMode::Greedy);
-                greedy_samples.push(elapsed);
-                greedy_totals = totals;
-            } else {
-                let (elapsed, totals) = measure_mesh(&world, MeshingMode::Greedy);
-                greedy_samples.push(elapsed);
-                greedy_totals = totals;
-
-                let (elapsed, totals) = measure_mesh(&world, MeshingMode::FaceCulling);
-                face_samples.push(elapsed);
-                face_totals = totals;
+            // Rotaciona a ordem em cada repetição para reduzir viés de cache/aquecimento.
+            for offset in 0..modes.len() {
+                let mode_index = (iteration + offset) % modes.len();
+                let mode = modes[mode_index];
+                let (elapsed, totals) = measure_mesh(&world, mode);
+                mesh_samples[mode_index].push(elapsed);
+                mesh_totals[mode_index] = totals;
             }
+
             black_box(world.chunk_count());
             eprintln!(
                 "[benchmark] configuração {}, repetição {}/{} concluída",
@@ -186,42 +181,33 @@ pub fn run(repeats: usize) {
         }
 
         let generation_ms = median(generation_samples).as_secs_f64() * 1000.0;
-        let face_ms = median(face_samples).as_secs_f64() * 1000.0;
-        let greedy_ms = median(greedy_samples).as_secs_f64() * 1000.0;
+        for (mode_index, mode) in modes.iter().copied().enumerate() {
+            let meshing_ms = median(std::mem::take(&mut mesh_samples[mode_index]))
+                .as_secs_f64()
+                * 1000.0;
+            let totals = mesh_totals[mode_index];
+            let row = format!(
+                "{},{},{},{},{},{},{:.3},{:.3},{},{},{}",
+                config.chunk_size,
+                config.layer_height,
+                config.chunk_radius,
+                chunk_count,
+                mode.as_str(),
+                repeats,
+                generation_ms,
+                meshing_ms,
+                totals.vertices,
+                totals.triangles,
+                totals.geometry_bytes
+            );
 
-        let face_row = format!(
-            "{},{},{},{},face_culling,{},{:.3},{:.3},{},{},{}",
-            config.chunk_size,
-            config.layer_height,
-            config.chunk_radius,
-            chunk_count,
-            repeats,
-            generation_ms,
-            face_ms,
-            face_totals.vertices,
-            face_totals.triangles,
-            face_totals.geometry_bytes
-        );
-        let greedy_row = format!(
-            "{},{},{},{},greedy,{},{:.3},{:.3},{},{},{}",
-            config.chunk_size,
-            config.layer_height,
-            config.chunk_radius,
-            chunk_count,
-            repeats,
-            generation_ms,
-            greedy_ms,
-            greedy_totals.vertices,
-            greedy_totals.triangles,
-            greedy_totals.geometry_bytes
-        );
-
-        println!("{face_row}");
-        println!("{greedy_row}");
-        if let Err(error) = writeln!(csv_file, "{face_row}\n{greedy_row}") {
-            eprintln!("[benchmark] erro ao escrever os resultados no CSV: {error}");
-            return;
+            println!("{row}");
+            if let Err(error) = writeln!(csv_file, "{row}") {
+                eprintln!("[benchmark] erro ao escrever os resultados no CSV: {error}");
+                return;
+            }
         }
+
         eprintln!(
             "[benchmark] configuração {}/{} concluída",
             config_index + 1,

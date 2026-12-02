@@ -43,12 +43,20 @@ pub enum MeshingMode {
     FaceCulling,
     /// Une faces coplanares adjacentes em retângulos maiores.
     Greedy,
+    /// Greedy Meshing com máscaras de ocupação e faces representadas por u64.
+    BinaryGreedy,
 }
 
 impl MeshingMode {
     pub fn from_env() -> Self {
         match std::env::var("MESH_MODE") {
             Ok(value) if value.eq_ignore_ascii_case("greedy") => Self::Greedy,
+            Ok(value)
+                if value.eq_ignore_ascii_case("binary_greedy")
+                    || value.eq_ignore_ascii_case("binary-greedy") =>
+            {
+                Self::BinaryGreedy
+            }
             _ => Self::FaceCulling,
         }
     }
@@ -57,6 +65,7 @@ impl MeshingMode {
         match self {
             Self::FaceCulling => "face_culling",
             Self::Greedy => "greedy",
+            Self::BinaryGreedy => "binary_greedy",
         }
     }
 }
@@ -78,6 +87,7 @@ impl ChunkMesh {
         match mode {
             MeshingMode::FaceCulling => Self::build_face_culling(chunk, world),
             MeshingMode::Greedy => Self::build_greedy(chunk, world),
+            MeshingMode::BinaryGreedy => Self::build_binary_greedy(chunk, world),
         }
     }
 
@@ -179,6 +189,73 @@ impl ChunkMesh {
         mesh
     }
 
+    /// Constrói a malha usando linhas de ocupação e visibilidade compactadas em u64.
+    ///
+    /// Cada bit representa um voxel na direção U. A visibilidade de uma face é
+    /// calculada com AND/NOT entre a linha atual e a linha do voxel vizinho na
+    /// direção normal. O greedy merge também trabalha por linhas de bits.
+    ///
+    /// O limite do formato é 64 voxels por eixo. Chunks maiores usam o Greedy
+    /// convencional como fallback para preservar a compatibilidade da API.
+    fn build_binary_greedy(chunk: &Chunk, world: &World) -> Self {
+        let size = chunk.size_usize();
+        if size > u64::BITS as usize {
+            return Self::build_greedy(chunk, world);
+        }
+
+        let mut mesh = Self::default();
+
+        // Cada par compartilha a mesma orientação do plano: +Y/-Y, +X/-X, +Z/-Z.
+        for positive_face in [0usize, 2, 4] {
+            let occupancy = build_binary_occupancy_rows(chunk, positive_face, size);
+            let mut visible_rows = vec![0u64; size];
+
+            for face_index in [positive_face, positive_face + 1] {
+                let positive_direction = face_index == positive_face;
+
+                for slice in 0..size {
+                    for v in 0..size {
+                        let row_index = slice * size + v;
+                        let current = occupancy[row_index];
+
+                        if current == 0 {
+                            visible_rows[v] = 0;
+                            continue;
+                        }
+
+                        let neighbor = if positive_direction {
+                            if slice + 1 < size {
+                                occupancy[(slice + 1) * size + v]
+                            } else {
+                                binary_external_neighbor_row(
+                                    chunk, world, face_index, slice, v, size,
+                                )
+                            }
+                        } else if slice > 0 {
+                            occupancy[(slice - 1) * size + v]
+                        } else {
+                            binary_external_neighbor_row(
+                                chunk, world, face_index, slice, v, size,
+                            )
+                        };
+
+                        visible_rows[v] = current & !neighbor;
+                    }
+
+                    merge_binary_face_rows(
+                        &mut mesh,
+                        chunk,
+                        face_index,
+                        slice,
+                        &mut visible_rows,
+                    );
+                }
+            }
+        }
+
+        mesh
+    }
+
     fn push_face(&mut self, corners: [[f32; 3]; 4], color: [f32; 3]) {
         let first_vertex = self.vertices.len() as u32;
 
@@ -214,6 +291,95 @@ impl ChunkMesh {
     pub fn geometry_bytes(&self) -> usize {
         self.vertices.len() * std::mem::size_of::<Vertex>()
             + self.indices.len() * std::mem::size_of::<u32>()
+    }
+}
+
+/// Empacota a ocupação de cada linha U em um u64 por par (slice, V).
+fn build_binary_occupancy_rows(chunk: &Chunk, face_index: usize, size: usize) -> Vec<u64> {
+    let mut rows = vec![0u64; size * size];
+
+    for slice in 0..size {
+        for v in 0..size {
+            let mut bits = 0u64;
+            for u in 0..size {
+                let [x, y, z] = mask_local_coords(face_index, slice, u, v);
+                if chunk.get_local(x, y, z).is_solid() {
+                    bits |= 1u64 << u;
+                }
+            }
+            rows[slice * size + v] = bits;
+        }
+    }
+
+    rows
+}
+
+/// Consulta somente a camada externa do chunk, necessária nas seis fronteiras.
+fn binary_external_neighbor_row(
+    chunk: &Chunk,
+    world: &World,
+    face_index: usize,
+    slice: usize,
+    v: usize,
+    size: usize,
+) -> u64 {
+    let normal = FACES[face_index].normal;
+    let mut bits = 0u64;
+
+    for u in 0..size {
+        let [x, y, z] = mask_local_coords(face_index, slice, u, v);
+        let position = chunk.block_world_position(x, y, z);
+        let neighbor = position.offset(normal.x, normal.y, normal.z);
+        if world.get_block(neighbor).is_solid() {
+            bits |= 1u64 << u;
+        }
+    }
+
+    bits
+}
+
+/// Extrai retângulos da máscara binária sem testar cada célula individualmente.
+fn merge_binary_face_rows(
+    mesh: &mut ChunkMesh,
+    chunk: &Chunk,
+    face_index: usize,
+    slice: usize,
+    rows: &mut [u64],
+) {
+    let size = chunk.size_usize();
+    debug_assert!(size <= u64::BITS as usize);
+    let color = FACES[face_index].color;
+
+    for v in 0..size {
+        while rows[v] != 0 {
+            let u = rows[v].trailing_zeros() as usize;
+            let shifted = rows[v] >> u;
+            let remaining_width = size - u;
+            let width = ((!shifted).trailing_zeros() as usize).min(remaining_width);
+
+            debug_assert!(width > 0);
+            let unshifted_run = if width == u64::BITS as usize {
+                u64::MAX
+            } else {
+                (1u64 << width) - 1
+            };
+            let run_mask = unshifted_run << u;
+
+            let mut height = 1usize;
+            while v + height < size && (rows[v + height] & run_mask) == run_mask {
+                height += 1;
+            }
+
+            for row in &mut rows[v..v + height] {
+                *row &= !run_mask;
+            }
+
+            let [x, y, z] = mask_local_coords(face_index, slice, u, v);
+            let base = chunk.block_world_position(x, y, z);
+            let corners =
+                greedy_face_corners(base, face_index, width as i32, height as i32);
+            mesh.push_face(corners, color);
+        }
     }
 }
 
@@ -349,6 +515,103 @@ mod tests {
 
         // Dois blocos separados geram 12 faces; nenhuma face é unida através do vazio.
         assert_eq!(mesh.quad_count(), 12);
+    }
+
+    #[test]
+    fn binary_greedy_matches_greedy_for_a_flat_chunk() {
+        let config = WorldConfig {
+            chunk_size: 16,
+            layer_height: 4,
+            chunk_radius: 1,
+        };
+        let world = generate_world(config);
+        let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
+
+        let greedy = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::Greedy);
+        let binary = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::BinaryGreedy);
+
+        assert_eq!(binary.indices, greedy.indices);
+        assert_eq!(binary.quad_count(), greedy.quad_count());
+        assert_eq!(binary.geometry_bytes(), greedy.geometry_bytes());
+        for (left, right) in binary.vertices.iter().zip(&greedy.vertices) {
+            assert_eq!(left.position, right.position);
+            assert_eq!(left.color, right.color);
+        }
+    }
+
+    #[test]
+    fn binary_greedy_matches_greedy_for_irregular_voxels_and_chunk_boundaries() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 8,
+            chunk_radius: 1,
+        };
+        let mut world = generate_world(config);
+
+        // Padrão determinístico com vazios, blocos isolados e continuidade nas bordas.
+        for y in 0..8 {
+            for z in -8..16 {
+                for x in -8..16 {
+                    let hash = (x.wrapping_mul(73)
+                        ^ y.wrapping_mul(151)
+                        ^ z.wrapping_mul(199)
+                        ^ (x * z).wrapping_mul(17))
+                        .unsigned_abs();
+                    if hash % 5 == 0 || (x + z + y) % 11 == 0 {
+                        let _ = world.set_block(
+                            crate::world::BlockPos::new(x, y, z),
+                            BlockId::Air,
+                        );
+                    }
+                }
+            }
+        }
+
+        let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
+        let greedy = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::Greedy);
+        let binary = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::BinaryGreedy);
+
+        assert_eq!(binary.indices, greedy.indices);
+        assert_eq!(binary.quad_count(), greedy.quad_count());
+        assert_eq!(binary.geometry_bytes(), greedy.geometry_bytes());
+        assert_eq!(binary.vertices.len(), greedy.vertices.len());
+        for (left, right) in binary.vertices.iter().zip(&greedy.vertices) {
+            assert_eq!(left.position, right.position);
+            assert_eq!(left.color, right.color);
+        }
+    }
+
+    #[test]
+    fn binary_greedy_supports_the_maximum_chunk_size_and_bit_63() {
+        let config = WorldConfig {
+            chunk_size: 64,
+            layer_height: 64,
+            chunk_radius: 0,
+        };
+        let world = generate_world(config);
+        let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
+
+        let greedy = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::Greedy);
+        let binary = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::BinaryGreedy);
+
+        assert_eq!(binary.indices, greedy.indices);
+        assert_eq!(binary.quad_count(), 6);
+        assert_eq!(binary.geometry_bytes(), greedy.geometry_bytes());
+    }
+
+    #[test]
+    fn binary_greedy_falls_back_for_chunks_larger_than_64() {
+        let mut world = World::with_capacity(1);
+        let mut chunk = Chunk::new_with_size(ChunkCoord::new(0, 0, 0), 65);
+        chunk.set_local(64, 0, 0, BlockId::Ground);
+        world.insert_chunk(chunk);
+
+        let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
+        let greedy = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::Greedy);
+        let binary = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::BinaryGreedy);
+
+        assert_eq!(binary.indices, greedy.indices);
+        assert_eq!(binary.geometry_bytes(), greedy.geometry_bytes());
     }
 
     #[test]

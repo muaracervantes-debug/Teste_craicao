@@ -220,7 +220,7 @@ try {
         throw "Cargo nao foi encontrado. Instale o Rust e abra um terminal com cargo no PATH."
     }
 
-    $TerrainModeInput = if ([string]::IsNullOrWhiteSpace($env:TERRAIN_MODE)) { "flat" } else { $env:TERRAIN_MODE.Trim().ToLowerInvariant() }
+    $TerrainModeInput = if ([string]::IsNullOrWhiteSpace($env:TERRAIN_MODE)) { "procedural" } else { $env:TERRAIN_MODE.Trim().ToLowerInvariant() }
     if ($TerrainModeInput -eq "procedural") { $TerrainMode = "heightmap" }
     elseif ($TerrainModeInput -in @("flat", "heightmap")) { $TerrainMode = $TerrainModeInput }
     else { throw "TERRAIN_MODE invalido: '$TerrainModeInput'. Use flat, heightmap ou procedural." }

@@ -169,9 +169,30 @@ Esse teste requer um adaptador gráfico disponível e não mede rasterização, 
 cargo run --release -- --benchmark-all --repeats 20
 ```
 
-Esse comando executa o benchmark original, os dois testes de atualização e o teste de construção paralela. Cada conjunto gera seu próprio CSV. Os arquivos correspondentes são recriados a cada execução.
+Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os cinco resultados são gravados em CSV na pasta raiz.
 
-**Limitações das medições:** os benchmarks sem `--benchmark-gpu` medem somente etapas de CPU. O benchmark GPU mede criação e transferência de buffers, mas não rasterização, desenho na tela ou FPS. Para comparações confiáveis, execute em modo Release, feche aplicações pesadas e mantenha o mesmo hardware e as mesmas condições.
+### Executar toda a validação com um comando
+
+Na pasta raiz do projeto, execute:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\test-all.ps1 -Repeats 20
+```
+
+O script `test-all.ps1` executa, em sequência:
+
+1. Formatação automática e verificação com rustfmt.
+2. Testes automatizados com `cargo test --all-targets`.
+3. Verificação de compilação com `cargo check --all-targets`.
+4. Build Release para Windows.
+5. Todos os cinco conjuntos de benchmarks, incluindo GPU.
+6. Verificação de que os cinco CSVs foram gerados e contêm resultados do SBGM.
+
+O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
+
+Os CSVs gerados são: `benchmark_results.csv`, `benchmark_partial_update.csv`, `benchmark_boundary_update.csv`, `benchmark_parallel_results.csv` e `benchmark_gpu_update_results.csv`.
+
+**Limitações das medições:** o benchmark GPU mede construção da malha, criação e transferência de buffers; não mede rasterização, desenho na tela ou FPS. Para comparações confiáveis, execute em Release, feche aplicações pesadas e mantenha as mesmas condições de hardware.
 
 ## Persistência do mundo
 

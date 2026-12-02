@@ -6,7 +6,7 @@ Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chun
 
 - `world`: mantém os dados lógicos dos blocos e o registro dos chunks carregados; gera chunks individualmente e fornece um pool de workers para a geração CPU assíncrona.
 - `mesh`: converte os dados de um chunk em vértices e índices, com Face Culling, Greedy Meshing, Binary Greedy Meshing e Streaming Binary Greedy Meshing (SBGM).
-- `benchmark`: mede geração, construção completa de malhas, reconstrução incremental e construção paralela na CPU; o benchmark GPU mede criação/transferência dos buffers em um dispositivo wgpu sem superfície.
+- `benchmark`: mede geração, construção completa de malhas, reconstrução incremental, construção paralela e memória residente do processo; o benchmark GPU mede criação/transferência dos buffers em um dispositivo wgpu sem superfície.
 - `renderer`: mantém os recursos da GPU, renderiza uma malha por chunk e desenha a grade de bordas dos chunks.
 - `app`: inicializa janela, superfície gráfica, entrada e ciclo principal.
 - `debug`: expõe métricas simples durante os testes.
@@ -92,6 +92,14 @@ Os comandos `--benchmark-partial-update` e `--benchmark-boundary-update` geram u
 
 Cada cenário executa Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM, usa a mediana das repetições e gera um CSV separado. O arquivo registra quantos chunks foram reconstruídos e o tamanho resultante da geometria.
 
+## Benchmark de memória RAM
+
+`cargo run --release -- --benchmark-memory` compara a memória residente do processo durante a construção das malhas. Para evitar contaminação pelo alocador, o executor cria um processo filho independente para cada combinação de configuração e algoritmo. O mundo é gerado antes da leitura-base. Em seguida, as malhas de todos os chunks são construídas e mantidas vivas simultaneamente; depois de cada passagem, elas são liberadas. O monitor consulta a memória residente do processo em intervalos nominais de 1 ms.
+
+O CSV `benchmark_memory.csv` registra a memória de armazenamento dos blocos, os bytes efetivos e a capacidade reservada das malhas, a leitura residente antes da malhagem, o pico observado e a leitura depois de liberar as malhas. `peak_additional_ram_bytes` é a diferença entre o pico e a leitura-base. O campo de armazenamento do mundo inclui somente os arrays dos blocos, enquanto a leitura residente inclui o runtime, o mundo, metadados e alocações auxiliares.
+
+Cada algoritmo usa um processo separado para reduzir interferência de páginas mantidas pelo alocador. O benchmark realiza o número de passagens indicado por `--repeats`; repetir aumenta a chance de capturar o pico, mas o valor registrado é o maior uso residente observado no processo, não uma média das passagens. A amostragem é aproximada e pode não observar picos muito breves. A memória residente pode permanecer alta após liberar as malhas porque o alocador pode reutilizar páginas; isso, isoladamente, não comprova vazamento. A leitura é de RAM do processo, não de VRAM.
+
 ## Benchmark de atualização CPU + GPU
 
 `cargo run --release -- --benchmark-gpu` cria uma instância wgpu sem janela/superfície, solicita um adaptador e cria um dispositivo e uma fila. No Windows, usa DX12 por padrão, respeitando `WGPU_BACKEND` quando definido. O benchmark não inicializa o renderer da janela e não executa rasterização.
@@ -116,6 +124,6 @@ O benchmark não mede rasterização, apresentação, FPS nem uso total da GPU. 
 
 A lista de chunks é preparada e ordenada antes da medição. O benchmark registra duas durações: `end_to_end`, que inclui criação e junção das threads, e `mesh_phase`, iniciada depois que todos os workers foram criados e sincronizados. A fase de malhagem ainda inclui sincronização e junção, mas exclui a criação dos workers. O CSV calcula aceleração e eficiência paralela a partir de `mesh_phase`, além da aceleração ponta a ponta. A estratégia cria threads por execução e não pressupõe um pool persistente de workers.
 
-`cargo run --release -- --benchmark-all` executa o benchmark original, os dois cenários de atualização, o teste paralelo e os cenários de atualização CPU + GPU. A opção `--repeats N` define a quantidade de repetições. O benchmark GPU não mede rasterização ou FPS e retorna erro ao processo se não conseguir inicializar o adaptador ou concluir a transferência.
+`cargo run --release -- --benchmark-all` executa o benchmark original, os dois cenários de atualização, o teste paralelo, a medição de RAM e os cenários de atualização CPU + GPU. A opção `--repeats N` define a quantidade de repetições. O benchmark GPU não mede rasterização ou FPS e retorna erro ao processo se não conseguir inicializar o adaptador ou concluir a transferência.
 
-O script `test-all.ps1`, na raiz do repositório, reúne em uma execução a formatação Rust, os testes automatizados, a verificação de compilação, o build Release e todos os cinco conjuntos de benchmarks. Ele verifica a geração dos CSVs e a presença dos resultados SBGM. Execute no PowerShell com `powershell -ExecutionPolicy Bypass -File .\test-all.ps1 -Repeats 20`.
+O script `test-all.ps1`, na raiz do repositório, reúne em uma execução a formatação Rust, os testes automatizados, a verificação de compilação, o build Release e todos os seis conjuntos de benchmarks. Ele verifica a geração dos CSVs e a presença dos resultados SBGM nos seis CSVs. Execute no PowerShell com `powershell -ExecutionPolicy Bypass -File .\test-all.ps1 -Repeats 20`.

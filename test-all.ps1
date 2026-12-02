@@ -10,6 +10,7 @@ $CsvFiles = @(
     "benchmark_partial_update.csv",
     "benchmark_boundary_update.csv",
     "benchmark_parallel_results.csv",
+    "benchmark_memory.csv",
     "benchmark_gpu_update_results.csv"
 )
 
@@ -57,8 +58,8 @@ try {
         Remove-Item -LiteralPath $CsvFile -Force -ErrorAction SilentlyContinue
     }
 
-    # Executa benchmarks CPU, atualizações, paralelismo e GPU.
-    Invoke-CargoStep -Name "Todos os benchmarks (CPU, atualizações, paralelo e GPU)" -Arguments @(
+    # Executa benchmarks CPU, atualizações, paralelismo, RAM e GPU.
+    Invoke-CargoStep -Name "Todos os benchmarks (CPU, atualizações, paralelo, RAM e GPU)" -Arguments @(
         "run", "--release", "--", "--benchmark-all", "--repeats", $Repeats.ToString()
     )
 
@@ -84,7 +85,7 @@ try {
 
     Write-Host ""
     Write-Host "TODAS AS ETAPAS FORAM CONCLUÍDAS." -ForegroundColor Green
-    Write-Host "Os cinco CSVs estão na pasta raiz do projeto."
+    Write-Host "Os seis CSVs estão na pasta raiz do projeto."
 }
 catch {
     Write-Host ""

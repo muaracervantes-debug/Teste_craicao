@@ -22,26 +22,21 @@ use crate::{
 
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(1);
 
-const CONFIGURATIONS: [WorldConfig; 4] = [
+const CONFIGURATIONS: [WorldConfig; 3] = [
     WorldConfig {
         chunk_size: 8,
-        layer_height: 4,
-        chunk_radius: 4,
+        layer_height: 64,
+        chunk_radius: 1,
     },
     WorldConfig {
         chunk_size: 16,
-        layer_height: 4,
-        chunk_radius: 4,
+        layer_height: 64,
+        chunk_radius: 1,
     },
     WorldConfig {
         chunk_size: 32,
-        layer_height: 4,
-        chunk_radius: 4,
-    },
-    WorldConfig {
-        chunk_size: 16,
-        layer_height: 4,
-        chunk_radius: 8,
+        layer_height: 64,
+        chunk_radius: 1,
     },
 ];
 
@@ -145,13 +140,14 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         .map_err(|error| format!("Não foi possível criar benchmark_memory.csv: {error}"))?;
     let mut csv = BufWriter::new(file);
 
-    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,radius,chunks,mode,passes,sample_interval_ms,world_block_storage_bytes,mesh_output_bytes,mesh_output_capacity_bytes,process_ram_before_bytes,process_ram_peak_bytes,process_ram_after_drop_bytes,peak_additional_ram_bytes,ram_after_drop_delta_bytes,process_ram_peak_mib,peak_additional_ram_mib,ram_after_drop_delta_mib";
+    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,chunks,mode,passes,sample_interval_ms,world_block_storage_bytes,mesh_output_bytes,mesh_output_capacity_bytes,process_ram_before_bytes,process_ram_peak_bytes,process_ram_after_drop_bytes,peak_additional_ram_bytes,ram_after_drop_delta_bytes,process_ram_peak_mib,peak_additional_ram_mib,ram_after_drop_delta_mib";
     println!("{header}");
     writeln!(csv, "{header}")
         .map_err(|error| format!("Não foi possível escrever o cabeçalho do CSV: {error}"))?;
 
     for base_config in CONFIGURATIONS {
         let config = terrain.apply_config(base_config)?;
+        let shape = terrain.world_shape(config)?;
 
         for mode in MODES {
             eprintln!(
@@ -212,13 +208,18 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             let ram_after_drop_delta_bytes =
                 parse_u64(fields[7], "RAM retida após liberar malhas")?;
             let row = format!(
-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3}",
                 config.chunk_size,
                 config.layer_height,
                 terrain.mode_name(),
                 terrain.seed(),
-                config.chunk_radius,
-                config.total_chunk_count(),
+                shape.width_blocks,
+                shape.depth_blocks,
+                shape.height_blocks,
+                shape.chunks_x,
+                shape.chunks_z,
+                shape.chunks_y,
+                shape.total_chunks(),
                 mode.as_str(),
                 repeats,
                 SAMPLE_INTERVAL.as_millis(),

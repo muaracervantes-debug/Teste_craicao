@@ -15,7 +15,10 @@ fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
 
     // Modo interno usado para medir cada algoritmo em um processo limpo.
-    if arguments.first().is_some_and(|argument| argument == "--benchmark-memory-worker") {
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "--benchmark-memory-worker")
+    {
         if let Err(error) = benchmark::run_memory_worker(&arguments[1..]) {
             eprintln!("[benchmark-memory-worker] falha: {error}");
             std::process::exit(1);

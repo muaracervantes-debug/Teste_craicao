@@ -45,6 +45,8 @@ pub enum MeshingMode {
     Greedy,
     /// Greedy Meshing com máscaras de ocupação e faces representadas por u64.
     BinaryGreedy,
+    /// Variante em streaming do Binary Greedy Meshing, com duas fatias rolantes.
+    StreamingBinaryGreedy,
 }
 
 impl MeshingMode {
@@ -57,6 +59,13 @@ impl MeshingMode {
             {
                 Self::BinaryGreedy
             }
+            Ok(value)
+                if value.eq_ignore_ascii_case("sbgm")
+                    || value.eq_ignore_ascii_case("streaming_binary_greedy")
+                    || value.eq_ignore_ascii_case("streaming-binary-greedy") =>
+            {
+                Self::StreamingBinaryGreedy
+            }
             _ => Self::FaceCulling,
         }
     }
@@ -66,6 +75,7 @@ impl MeshingMode {
             Self::FaceCulling => "face_culling",
             Self::Greedy => "greedy",
             Self::BinaryGreedy => "binary_greedy",
+            Self::StreamingBinaryGreedy => "sbgm",
         }
     }
 }
@@ -88,6 +98,7 @@ impl ChunkMesh {
             MeshingMode::FaceCulling => Self::build_face_culling(chunk, world),
             MeshingMode::Greedy => Self::build_greedy(chunk, world),
             MeshingMode::BinaryGreedy => Self::build_binary_greedy(chunk, world),
+            MeshingMode::StreamingBinaryGreedy => Self::build_streaming_binary_greedy(chunk, world),
         }
     }
 
@@ -248,6 +259,76 @@ impl ChunkMesh {
         mesh
     }
 
+    /// Variante SBGM adaptada ao armazenamento X-contíguo deste projeto.
+    ///
+    /// Percorre o chunk em fatias Z, mantendo somente duas fatias de visibilidade
+    /// na memória. Faces normais a Z são mescladas na fatia atual; faces normais
+    /// a X/Y mantêm comprimentos de execução por célula e são emitidas quando a
+    /// próxima fatia mostra que a execução terminou.
+    ///
+    /// O estado temporário cresce como O(S²), em vez de manter máscaras para
+    /// todo o volume. Chunks acima de 64 voxels por eixo usam Greedy convencional.
+    fn build_streaming_binary_greedy(chunk: &Chunk, world: &World) -> Self {
+        let size = chunk.size_usize();
+        if size > u64::BITS as usize {
+            return Self::build_greedy(chunk, world);
+        }
+
+        let mut mesh = Self::default();
+        let mut current = StreamingFaceSlice::default();
+        let mut next = StreamingFaceSlice::default();
+
+        build_streaming_face_slice(chunk, world, 0, &mut current);
+        if size > 1 {
+            build_streaming_face_slice(chunk, world, 1, &mut next);
+        }
+
+        let mut x_neg_spans = vec![0u8; size * size];
+        let mut x_pos_spans = vec![0u8; size * size];
+        let mut y_neg_spans = vec![0u8; size * size];
+        let mut y_pos_spans = vec![0u8; size * size];
+
+        for slice in 0..size {
+            // As faces normais a Z são independentes entre planos Z.
+            let mut z_neg_rows = current.z_neg;
+            merge_binary_face_rows(&mut mesh, chunk, 5, slice, &mut z_neg_rows[..size]);
+
+            let mut z_pos_rows = current.z_pos;
+            merge_binary_face_rows(&mut mesh, chunk, 4, slice, &mut z_pos_rows[..size]);
+
+            // As faces normais a X/Y são prolongadas entre as duas fatias.
+            stream_x_normal_faces(
+                &mut mesh, chunk, 3, slice, &current.x_neg, &next.x_neg,
+                &mut x_neg_spans, size,
+            );
+            stream_x_normal_faces(
+                &mut mesh, chunk, 2, slice, &current.x_pos, &next.x_pos,
+                &mut x_pos_spans, size,
+            );
+            stream_y_normal_faces(
+                &mut mesh, chunk, 1, slice, &current.y_neg, &next.y_neg,
+                &mut y_neg_spans, size,
+            );
+            stream_y_normal_faces(
+                &mut mesh, chunk, 0, slice, &current.y_pos, &next.y_pos,
+                &mut y_pos_spans, size,
+            );
+
+            std::mem::swap(&mut current, &mut next);
+            next.clear();
+            if slice + 2 < size {
+                build_streaming_face_slice(chunk, world, slice + 2, &mut next);
+            }
+        }
+
+        debug_assert!(x_neg_spans.iter().all(|&span| span == 0));
+        debug_assert!(x_pos_spans.iter().all(|&span| span == 0));
+        debug_assert!(y_neg_spans.iter().all(|&span| span == 0));
+        debug_assert!(y_pos_spans.iter().all(|&span| span == 0));
+
+        mesh
+    }
+
     fn push_face(&mut self, corners: [[f32; 3]; 4], color: [f32; 3]) {
         let first_vertex = self.vertices.len() as u32;
 
@@ -283,6 +364,205 @@ impl ChunkMesh {
     pub fn geometry_bytes(&self) -> usize {
         self.vertices.len() * std::mem::size_of::<Vertex>()
             + self.indices.len() * std::mem::size_of::<u32>()
+    }
+}
+
+
+/// Duas fatias consecutivas de máscaras de visibilidade usadas pelo SBGM.
+/// Cada bit representa uma célula na dimensão perpendicular à linha.
+#[derive(Clone, Copy, Default)]
+struct StreamingFaceSlice {
+    // Faces X: uma linha por X, bits ao longo de Y.
+    x_neg: [u64; 64],
+    x_pos: [u64; 64],
+    // Faces Y: uma linha por Y, bits ao longo de X.
+    y_neg: [u64; 64],
+    y_pos: [u64; 64],
+    // Faces Z: uma linha por Y, bits ao longo de X.
+    z_neg: [u64; 64],
+    z_pos: [u64; 64],
+}
+
+impl StreamingFaceSlice {
+    #[inline]
+    fn clear(&mut self) {
+        self.x_neg.fill(0);
+        self.x_pos.fill(0);
+        self.y_neg.fill(0);
+        self.y_pos.fill(0);
+        self.z_neg.fill(0);
+        self.z_pos.fill(0);
+    }
+}
+
+fn build_streaming_face_slice(
+    chunk: &Chunk,
+    world: &World,
+    z: usize,
+    output: &mut StreamingFaceSlice,
+) {
+    output.clear();
+    let size = chunk.size_usize();
+
+    // X é a dimensão contígua no armazenamento do Chunk; por isso ela é
+    // percorrida no laço interno para manter leituras sequenciais de memória.
+    for y in 0..size {
+        for x in 0..size {
+            if !chunk.get_local(x, y, z).is_solid() {
+                continue;
+            }
+
+            if !sbgm_neighbor_is_solid(chunk, world, x, y, z, -1, 0, 0) {
+                output.x_neg[x] |= 1u64 << y;
+            }
+            if !sbgm_neighbor_is_solid(chunk, world, x, y, z, 1, 0, 0) {
+                output.x_pos[x] |= 1u64 << y;
+            }
+            if !sbgm_neighbor_is_solid(chunk, world, x, y, z, 0, -1, 0) {
+                output.y_neg[y] |= 1u64 << x;
+            }
+            if !sbgm_neighbor_is_solid(chunk, world, x, y, z, 0, 1, 0) {
+                output.y_pos[y] |= 1u64 << x;
+            }
+            if !sbgm_neighbor_is_solid(chunk, world, x, y, z, 0, 0, -1) {
+                output.z_neg[y] |= 1u64 << x;
+            }
+            if !sbgm_neighbor_is_solid(chunk, world, x, y, z, 0, 0, 1) {
+                output.z_pos[y] |= 1u64 << x;
+            }
+        }
+    }
+}
+
+#[inline]
+fn sbgm_neighbor_is_solid(
+    chunk: &Chunk,
+    world: &World,
+    x: usize,
+    y: usize,
+    z: usize,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+) -> bool {
+    let size = chunk.size_usize() as i32;
+    let nx = x as i32 + dx;
+    let ny = y as i32 + dy;
+    let nz = z as i32 + dz;
+
+    if (0..size).contains(&nx) && (0..size).contains(&ny) && (0..size).contains(&nz) {
+        return chunk.get_local(nx as usize, ny as usize, nz as usize).is_solid();
+    }
+
+    let position = chunk.block_world_position(x, y, z);
+    world.get_block(position.offset(dx, dy, dz)).is_solid()
+}
+
+/// Mescla faces X em retângulos que se estendem ao longo de Z.
+fn stream_x_normal_faces(
+    mesh: &mut ChunkMesh,
+    chunk: &Chunk,
+    face_index: usize,
+    z: usize,
+    current_rows: &[u64; 64],
+    next_rows: &[u64; 64],
+    spans: &mut [u8],
+    size: usize,
+) {
+    let mut ended = [0u8; 64];
+
+    for x in 0..size {
+        ended.fill(0);
+        let offset = x * size;
+
+        for y in 0..size {
+            let bit = 1u64 << y;
+            let span = &mut spans[offset + y];
+
+            if current_rows[x] & bit != 0 {
+                *span += 1;
+                if next_rows[x] & bit == 0 {
+                    ended[y] = std::mem::take(span);
+                }
+            } else {
+                debug_assert_eq!(*span, 0);
+            }
+        }
+
+        let mut y = 0;
+        while y < size {
+            let span = ended[y] as usize;
+            if span == 0 {
+                y += 1;
+                continue;
+            }
+
+            let start_y = y;
+            while y < size && ended[y] as usize == span {
+                y += 1;
+            }
+
+            let start_z = z + 1 - span;
+            let base = chunk.block_world_position(x, start_y, start_z);
+            let corners = greedy_face_corners(
+                base, face_index, span as i32, (y - start_y) as i32,
+            );
+            mesh.push_face(corners, FACES[face_index].color);
+        }
+    }
+}
+
+/// Mescla faces Y em retângulos que se estendem ao longo de Z.
+fn stream_y_normal_faces(
+    mesh: &mut ChunkMesh,
+    chunk: &Chunk,
+    face_index: usize,
+    z: usize,
+    current_rows: &[u64; 64],
+    next_rows: &[u64; 64],
+    spans: &mut [u8],
+    size: usize,
+) {
+    let mut ended = [0u8; 64];
+
+    for y in 0..size {
+        ended.fill(0);
+        let offset = y * size;
+
+        for x in 0..size {
+            let bit = 1u64 << x;
+            let span = &mut spans[offset + x];
+
+            if current_rows[y] & bit != 0 {
+                *span += 1;
+                if next_rows[y] & bit == 0 {
+                    ended[x] = std::mem::take(span);
+                }
+            } else {
+                debug_assert_eq!(*span, 0);
+            }
+        }
+
+        let mut x = 0;
+        while x < size {
+            let span = ended[x] as usize;
+            if span == 0 {
+                x += 1;
+                continue;
+            }
+
+            let start_x = x;
+            while x < size && ended[x] as usize == span {
+                x += 1;
+            }
+
+            let start_z = z + 1 - span;
+            let base = chunk.block_world_position(start_x, y, start_z);
+            let corners = greedy_face_corners(
+                base, face_index, (x - start_x) as i32, span as i32,
+            );
+            mesh.push_face(corners, FACES[face_index].color);
+        }
     }
 }
 
@@ -442,7 +722,9 @@ fn face_corners(position: BlockPos, face_index: usize) -> [[f32; 3]; 4] {
 
 #[cfg(test)]
 mod tests {
-    use crate::world::{BlockId, ChunkCoord, WorldConfig, generate_world};
+    use std::collections::HashSet;
+
+    use crate::world::{BlockId, BlockPos, ChunkCoord, WorldConfig, generate_world};
 
     use super::*;
 
@@ -615,4 +897,187 @@ mod tests {
 
         assert!(mesh.vertices.iter().all(|vertex| vertex.position[0] >= 8.0));
     }
+    #[test]
+    fn sbgm_matches_reference_coverage_for_flat_terrain() {
+        let config = WorldConfig {
+            chunk_size: 16,
+            layer_height: 4,
+            chunk_radius: 1,
+        };
+        let world = generate_world(config);
+        let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
+
+        let sbgm = ChunkMesh::build_with_mode(
+            chunk, &world, MeshingMode::StreamingBinaryGreedy,
+        );
+
+        assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
+        assert_eq!(sbgm.quad_count(), 6);
+    }
+
+    #[test]
+    fn sbgm_matches_reference_coverage_for_irregular_voxels_and_chunk_boundaries() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 24,
+            chunk_radius: 1,
+        };
+        let mut world = generate_world(config);
+
+        // Padrão determinístico irregular em 27 chunks, incluindo vizinhos nas
+        // seis direções do chunk testado e coordenadas globais negativas.
+        for y in 0..24 {
+            for z in -8..16 {
+                for x in -8..16 {
+                    let hash = (x * 73) ^ (y * 151) ^ (z * 199) ^ (x * z * 17);
+                    let block = if hash.rem_euclid(7) < 4 {
+                        BlockId::Ground
+                    } else {
+                        BlockId::Air
+                    };
+                    assert!(world.set_block(BlockPos::new(x, y, z), block));
+                }
+            }
+        }
+
+        let chunk = world.get_chunk(ChunkCoord::new(0, 1, 0)).unwrap();
+        let sbgm = ChunkMesh::build_with_mode(
+            chunk, &world, MeshingMode::StreamingBinaryGreedy,
+        );
+
+        assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
+    }
+
+    #[test]
+    fn sbgm_supports_chunk_size_64_and_bit_63() {
+        let config = WorldConfig {
+            chunk_size: 64,
+            layer_height: 64,
+            chunk_radius: 0,
+        };
+        let world = generate_world(config);
+        let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
+        let sbgm = ChunkMesh::build_with_mode(
+            chunk, &world, MeshingMode::StreamingBinaryGreedy,
+        );
+
+        assert_eq!(sbgm.quad_count(), 6);
+        assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
+    }
+
+    #[test]
+    fn sbgm_falls_back_to_greedy_for_chunks_larger_than_64() {
+        let mut world = World::with_capacity(1);
+        let mut chunk = Chunk::new_with_size(ChunkCoord::new(0, 0, 0), 65);
+        chunk.set_local(64, 0, 0, BlockId::Ground);
+        world.insert_chunk(chunk);
+
+        let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
+        let greedy = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::Greedy);
+        let sbgm = ChunkMesh::build_with_mode(
+            chunk, &world, MeshingMode::StreamingBinaryGreedy,
+        );
+
+        assert_eq!(sbgm.indices, greedy.indices);
+        assert_eq!(sbgm.geometry_bytes(), greedy.geometry_bytes());
+    }
+
+    fn face_coverage(mesh: &ChunkMesh) -> HashSet<(usize, i32, i32, i32)> {
+        let mut coverage = HashSet::new();
+
+        for quad in mesh.vertices.chunks_exact(4) {
+            let p0 = quad[0].position;
+            let p1 = quad[1].position;
+            let p2 = quad[2].position;
+            let ab = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+            let ac = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+            let normal = [
+                ab[1] * ac[2] - ab[2] * ac[1],
+                ab[2] * ac[0] - ab[0] * ac[2],
+                ab[0] * ac[1] - ab[1] * ac[0],
+            ];
+            let min = std::array::from_fn::<_, 3, _>(|axis| {
+                quad.iter()
+                    .map(|vertex| vertex.position[axis])
+                    .fold(f32::INFINITY, f32::min)
+                    .floor() as i32
+            });
+            let max = std::array::from_fn::<_, 3, _>(|axis| {
+                quad.iter()
+                    .map(|vertex| vertex.position[axis])
+                    .fold(f32::NEG_INFINITY, f32::max)
+                    .ceil() as i32
+            });
+
+            if normal[0].abs() > 0.0 {
+                let face = if normal[0] > 0.0 { 2 } else { 3 };
+                let plane = p0[0].round() as i32;
+                for z in min[2]..max[2] {
+                    for y in min[1]..max[1] {
+                        coverage.insert((face, plane, z, y));
+                    }
+                }
+            } else if normal[1].abs() > 0.0 {
+                let face = if normal[1] > 0.0 { 0 } else { 1 };
+                let plane = p0[1].round() as i32;
+                for x in min[0]..max[0] {
+                    for z in min[2]..max[2] {
+                        coverage.insert((face, plane, x, z));
+                    }
+                }
+            } else {
+                let face = if normal[2] > 0.0 { 4 } else { 5 };
+                let plane = p0[2].round() as i32;
+                for x in min[0]..max[0] {
+                    for y in min[1]..max[1] {
+                        coverage.insert((face, plane, x, y));
+                    }
+                }
+            }
+        }
+
+        coverage
+    }
+
+    fn reference_face_coverage(
+        chunk: &Chunk,
+        world: &World,
+    ) -> HashSet<(usize, i32, i32, i32)> {
+        let mut coverage = HashSet::new();
+        let size = chunk.size_usize();
+
+        for y in 0..size {
+            for z in 0..size {
+                for x in 0..size {
+                    if !chunk.get_local(x, y, z).is_solid() {
+                        continue;
+                    }
+
+                    let position = chunk.block_world_position(x, y, z);
+                    for (face_index, face) in FACES.iter().enumerate() {
+                        if world
+                            .get_block(position.offset(face.normal.x, face.normal.y, face.normal.z))
+                            .is_solid()
+                        {
+                            continue;
+                        }
+
+                        let key = match face_index {
+                            0 => (0, position.y + 1, position.x, position.z),
+                            1 => (1, position.y, position.x, position.z),
+                            2 => (2, position.x + 1, position.z, position.y),
+                            3 => (3, position.x, position.z, position.y),
+                            4 => (4, position.z + 1, position.x, position.y),
+                            5 => (5, position.z, position.x, position.y),
+                            _ => unreachable!(),
+                        };
+                        coverage.insert(key);
+                    }
+                }
+            }
+        }
+
+        coverage
+    }
+
 }

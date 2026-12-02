@@ -370,7 +370,7 @@ impl ChunkMesh {
 
 /// Duas fatias consecutivas de máscaras de visibilidade usadas pelo SBGM.
 /// Cada bit representa uma célula na dimensão perpendicular à linha.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct StreamingFaceSlice {
     // Faces X: uma linha por X, bits ao longo de Y.
     x_neg: [u64; 64],
@@ -381,6 +381,19 @@ struct StreamingFaceSlice {
     // Faces Z: uma linha por Y, bits ao longo de X.
     z_neg: [u64; 64],
     z_pos: [u64; 64],
+}
+
+impl Default for StreamingFaceSlice {
+    fn default() -> Self {
+        Self {
+            x_neg: [0; 64],
+            x_pos: [0; 64],
+            y_neg: [0; 64],
+            y_pos: [0; 64],
+            z_neg: [0; 64],
+            z_pos: [0; 64],
+        }
+    }
 }
 
 impl StreamingFaceSlice {

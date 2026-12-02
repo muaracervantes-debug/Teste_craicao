@@ -17,6 +17,7 @@
 - [x] Benchmark de reconstrução do chunk alterado e dos vizinhos em uma alteração de fronteira.
 - [x] Benchmark de construção de malhas com 1, 2, 4 e 8 threads, com comparação de aceleração e eficiência.
 - [x] Benchmark headless de atualização CPU + GPU para os cenários parcial e de fronteira, incluindo criação de buffers e conclusão da transferência.
+- [x] Benchmark de RAM residente por algoritmo, com processo isolado, leitura-base, pico, memória após liberar as malhas e capacidade dos buffers CPU.
 
 ## Entrega seguinte — Diagnóstico e validação
 
@@ -33,7 +34,7 @@
 - [x] Implementar Greedy Meshing experimental e testes de equivalência estrutural.
 - [x] Implementar Binary Greedy Meshing experimental com máscaras u64 e comparação nos benchmarks CPU/GPU.
 - [x] Implementar SBGM experimental com duas fatias rolantes, estado de execução O(S²), testes de cobertura de faces e comparação nos benchmarks CPU/GPU.
-- [x] Adicionar script PowerShell para executar em sequência formatação, testes Rust, verificação de compilação, build Release e todos os benchmarks CPU/GPU, validando os cinco CSVs de saída.
+- [x] Adicionar script PowerShell para executar em sequência formatação, testes Rust, verificação de compilação, build Release e todos os benchmarks CPU/RAM/GPU, validando os seis CSVs de saída.
 - [x] Gerenciamento de uma região de chunks centrada na câmera, com carregamento/descarregamento dinâmico e raio configurável.
 - [x] Geração de dados CPU em pool fixo de workers com fila de solicitações/resultados e descarte de resultados obsoletos.
 - [x] Persistência em arquivos versionados por chunk, com validação de cabeçalho/checksum e restauração de configuração/centro da região.

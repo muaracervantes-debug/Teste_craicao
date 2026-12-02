@@ -13,7 +13,7 @@ use std::{
 use crate::{
     mesh::{ChunkMesh, MeshingMode},
     world::{
-        BlockId, BlockPos, Chunk, ChunkCoord, MAX_LAYER_HEIGHT, TerrainMode, World, WorldConfig,
+        BlockId, BlockPos, ChunkCoord, MAX_LAYER_HEIGHT, TerrainMode, World, WorldConfig,
         generate_chunk,
     },
 };

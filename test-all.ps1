@@ -131,6 +131,12 @@ function Import-BenchmarkSection {
     }
 
     $Headers = @($CsvRows[0].PSObject.Properties.Name)
+    foreach ($RequiredColumn in @("terrain_mode", "terrain_seed")) {
+        if ($Headers -notcontains $RequiredColumn) {
+            throw "A secao '$Key' nao possui a coluna obrigatoria '$RequiredColumn'."
+        }
+    }
+
     $NormalizedRows = @(
         foreach ($CsvRow in $CsvRows) {
             $Record = [ordered]@{}
@@ -140,6 +146,15 @@ function Import-BenchmarkSection {
             [pscustomobject]$Record
         }
     )
+
+    foreach ($Row in $NormalizedRows) {
+        if ([string]$Row.terrain_mode -ne $script:ExpectedTerrainMode) {
+            throw "Terreno incorreto em '$FileName': esperado '$($script:ExpectedTerrainMode)', encontrado '$($Row.terrain_mode)'. O relatorio nao sera gerado."
+        }
+        if ([long]$Row.terrain_seed -ne [long]$script:ExpectedTerrainSeed) {
+            throw "Seed incorreta em '$FileName': esperado '$($script:ExpectedTerrainSeed)', encontrado '$($Row.terrain_seed)'. O relatorio nao sera gerado."
+        }
+    }
 
     $ContainsSbgm = $false
     foreach ($Row in $NormalizedRows) {
@@ -237,9 +252,24 @@ try {
         }
     }
 
+    # Define explicitamente o ambiente herdado por todos os processos Cargo,
+    # incluindo os workers filhos do benchmark de memoria.
+    $env:TERRAIN_MODE = $TerrainMode
+    $env:TERRAIN_SEED = $TerrainSeed.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+    if ($TerrainMode -eq "heightmap") {
+        $env:BENCHMARK_TERRAIN_HEIGHT = $TerrainHeight.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+    }
+    else {
+        Remove-Item Env:BENCHMARK_TERRAIN_HEIGHT -ErrorAction SilentlyContinue
+    }
+
+    $script:ExpectedTerrainMode = $TerrainMode
+    $script:ExpectedTerrainSeed = $TerrainSeed
+
     Write-Host "Projeto: $ProjectRoot"
     Write-Host "Repeticoes dos benchmarks: $Repeats"
     Write-Host "Terreno: $TerrainMode | seed: $TerrainSeed | altura maxima: $TerrainHeight"
+    Write-Host "TERRAIN_MODE enviado aos processos Cargo: $env:TERRAIN_MODE"
 
     # Formata o codigo e confirma que nao restaram diferencas de formatacao.
     Invoke-CargoStep -Name "Formatar codigo Rust" -Arguments @("fmt", "--all")

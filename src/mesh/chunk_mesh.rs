@@ -912,6 +912,7 @@ mod tests {
         );
 
         assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
+        assert_no_overlapping_quads(&sbgm);
         // O chunk central compartilha as quatro paredes laterais com vizinhos;
         // somente as superfícies superior e inferior ficam expostas.
         assert_eq!(sbgm.quad_count(), 2);
@@ -948,6 +949,7 @@ mod tests {
         );
 
         assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
+        assert_no_overlapping_quads(&sbgm);
     }
 
     #[test]
@@ -965,6 +967,7 @@ mod tests {
 
         assert_eq!(sbgm.quad_count(), 6);
         assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
+        assert_no_overlapping_quads(&sbgm);
     }
 
     #[test]
@@ -1039,6 +1042,48 @@ mod tests {
         }
 
         coverage
+    }
+
+    fn assert_no_overlapping_quads(mesh: &ChunkMesh) {
+        let mut emitted_area = 0usize;
+
+        for quad in mesh.vertices.chunks_exact(4) {
+            let p0 = quad[0].position;
+            let p1 = quad[1].position;
+            let p2 = quad[2].position;
+            let ab = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+            let ac = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+            let normal = [
+                ab[1] * ac[2] - ab[2] * ac[1],
+                ab[2] * ac[0] - ab[0] * ac[2],
+                ab[0] * ac[1] - ab[1] * ac[0],
+            ];
+            let min = std::array::from_fn::<_, 3, _>(|axis| {
+                quad.iter()
+                    .map(|vertex| vertex.position[axis])
+                    .fold(f32::INFINITY, f32::min)
+            });
+            let max = std::array::from_fn::<_, 3, _>(|axis| {
+                quad.iter()
+                    .map(|vertex| vertex.position[axis])
+                    .fold(f32::NEG_INFINITY, f32::max)
+            });
+
+            let area = if normal[0].abs() > 0.0 {
+                (max[1] - min[1]) * (max[2] - min[2])
+            } else if normal[1].abs() > 0.0 {
+                (max[0] - min[0]) * (max[2] - min[2])
+            } else {
+                (max[0] - min[0]) * (max[1] - min[1])
+            };
+            emitted_area += area.round() as usize;
+        }
+
+        assert_eq!(
+            emitted_area,
+            face_coverage(mesh).len(),
+            "SBGM emitiu quadriláteros com áreas sobrepostas."
+        );
     }
 
     fn reference_face_coverage(

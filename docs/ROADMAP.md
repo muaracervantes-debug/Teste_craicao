@@ -34,7 +34,7 @@
 - [x] Implementar Greedy Meshing experimental e testes de equivalência estrutural.
 - [x] Implementar Binary Greedy Meshing experimental com máscaras u64 e comparação nos benchmarks CPU/GPU.
 - [x] Implementar SBGM experimental com duas fatias rolantes, estado de execução O(S²), testes de cobertura de faces e comparação nos benchmarks CPU/GPU.
-- [x] Adicionar script PowerShell para executar em sequência formatação, testes Rust, verificação de compilação, build Release e todos os benchmarks CPU/RAM/GPU, validando os seis CSVs de saída.
+- [x] Adicionar script PowerShell para executar em sequência formatação, testes Rust, verificação de compilação, build Release e todos os benchmarks CPU/RAM/GPU, consolidando os resultados em um único JSON estruturado.
 - [x] Gerenciamento de uma região de chunks centrada na câmera, com carregamento/descarregamento dinâmico e raio configurável.
 - [x] Geração de dados CPU em pool fixo de workers com fila de solicitações/resultados e descarte de resultados obsoletos.
 - [x] Persistência em arquivos versionados por chunk, com validação de cabeçalho/checksum e restauração de configuração/centro da região.

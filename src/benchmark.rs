@@ -229,13 +229,14 @@ pub fn run_parallel(repeats: usize) {
     parallel::run(repeats);
 }
 
-pub fn run_gpu(repeats: usize) {
-    gpu::run(repeats);
+pub fn run_gpu(repeats: usize) -> Result<(), String> {
+    gpu::run(repeats)
 }
 
-pub fn run_all(repeats: usize) {
+pub fn run_all(repeats: usize) -> Result<(), String> {
     run(repeats);
     run_partial_update(repeats);
     run_boundary_update(repeats);
     run_parallel(repeats);
+    run_gpu(repeats)
 }

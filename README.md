@@ -141,6 +141,28 @@ cargo run --release -- --benchmark-parallel
 
 O teste usa uma região de 17 × 17 chunks (289 chunks), compara Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV registra a quantidade de repetições. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
 
+### Benchmark de memória RAM
+
+Para medir a memória residente do processo durante a construção das malhas:
+
+```powershell
+cargo run --release -- --benchmark-memory --repeats 20
+```
+
+O benchmark usa as mesmas quatro configurações do benchmark principal e executa cada algoritmo em um processo filho separado. Isso evita que páginas de heap mantidas pelo alocador de um algoritmo contaminem a medição do seguinte. O mundo é gerado antes da leitura-base; depois, as malhas de todos os chunks são construídas e mantidas simultaneamente até o fim de cada passagem. O monitor consulta a memória residente do processo em intervalos nominais de 1 ms. O parâmetro `--repeats` define quantas passagens completas são realizadas para aumentar a chance de observar o pico.
+
+O arquivo `benchmark_memory.csv` registra:
+
+- `world_block_storage_bytes`: bytes ocupados somente pelos arrays de blocos do mundo, sem metadados do `HashMap` ou do alocador.
+- `mesh_output_bytes`: tamanho efetivo dos vértices e índices das malhas construídas.
+- `mesh_output_capacity_bytes`: capacidade reservada pelos vetores de vértices e índices, incluindo a capacidade da lista de malhas.
+- `process_ram_before_bytes`: memória residente após a geração do mundo e antes da construção das malhas.
+- `process_ram_peak_bytes`: maior leitura residente observada durante as passagens.
+- `process_ram_after_drop_bytes`: memória residente observada depois de liberar as malhas.
+- `peak_additional_ram_bytes`: diferença entre o pico observado e a leitura-base.
+
+A leitura do processo inclui o runtime, o mundo e as alocações auxiliares; não é um contador isolado das alocações internas do algoritmo. A amostragem pode não capturar picos extremamente breves. A memória residente também pode continuar alta depois de liberar as malhas porque o alocador pode conservar páginas para reutilização; isso, isoladamente, não indica vazamento. Os valores em bytes e MiB são estimativas do uso de RAM do processo, não da VRAM.
+
 ### Benchmark de atualização com GPU
 
 Para medir também a etapa gráfica da atualização, incluindo alocação dos buffers e transferência dos dados para a GPU:
@@ -169,7 +191,7 @@ Esse teste requer um adaptador gráfico disponível e não mede rasterização, 
 cargo run --release -- --benchmark-all --repeats 20
 ```
 
-Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os cinco resultados são gravados em CSV na pasta raiz.
+Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os seis resultados são gravados em CSV na pasta raiz.
 
 ### Executar toda a validação com um comando
 
@@ -190,7 +212,7 @@ O script `test-all.ps1` executa, em sequência:
 
 O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
 
-Os CSVs gerados são: `benchmark_results.csv`, `benchmark_partial_update.csv`, `benchmark_boundary_update.csv`, `benchmark_parallel_results.csv` e `benchmark_gpu_update_results.csv`.
+Os CSVs gerados são: `benchmark_results.csv`, `benchmark_partial_update.csv`, `benchmark_boundary_update.csv`, `benchmark_parallel_results.csv`, `benchmark_memory.csv` e `benchmark_gpu_update_results.csv`.
 
 **Limitações das medições:** o benchmark GPU mede construção da malha, criação e transferência de buffers; não mede rasterização, desenho na tela ou FPS. Para comparações confiáveis, execute em Release, feche aplicações pesadas e mantenha as mesmas condições de hardware.
 

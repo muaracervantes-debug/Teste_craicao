@@ -35,7 +35,7 @@ cargo run --release
 
 O menu de configuração abre com **Esc**. Ele permite alterar a altura máxima/espessura do terreno, o tamanho dos chunks e o raio horizontal; **Enter** aplica as alterações e **Esc** retoma a inspeção.
 
-O terreno plano é o padrão. Para gerar um relevo determinístico por ruído 2D:
+O terreno plano é o padrão. Para gerar um relevo procedural determinístico, o modo `heightmap` combina ruído de valor fractal (fBm) em três escalas: elevações amplas, colinas e detalhes menores. `TERRAIN_SEED` controla o resultado; a mesma seed e as mesmas coordenadas globais sempre produzem as mesmas alturas, inclusive nas fronteiras entre chunks. O valor `procedural` também pode ser usado como alias de `heightmap`:
 
 ```powershell
 $env:TERRAIN_MODE = "heightmap"
@@ -43,7 +43,7 @@ $env:TERRAIN_SEED = "2026"
 cargo run --release
 ```
 
-No modo `heightmap`, o campo de altura do menu define a elevação máxima em blocos. Use valores maiores que 1 para visualizar variação. O mesmo seed e as mesmas coordenadas globais sempre produzem as mesmas alturas, inclusive nas fronteiras entre chunks. Para voltar ao plano:
+No modo `heightmap`, o campo de altura do menu define a elevação máxima em blocos. Use valores maiores que 1 para visualizar variação. A combinação de escalas preserva formas amplas enquanto adiciona variações menores sem criar emendas entre chunks. O mesmo seed e as mesmas coordenadas globais sempre produzem as mesmas alturas, inclusive nas fronteiras entre chunks. Para voltar ao plano:
 
 ```powershell
 Remove-Item Env:TERRAIN_MODE -ErrorAction SilentlyContinue

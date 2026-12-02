@@ -34,7 +34,7 @@ A estrutura não cria objetos independentes por bloco.
 
 O mundo utiliza um `HashMap<ChunkCoord, Chunk>` para localizar chunks pelas coordenadas inteiras. A estrutura não assume que o mundo completo terá dimensões fixas. A região ativa é centrada no chunk horizontal observado pela câmera; ao cruzar uma fronteira, chunks fora do raio são descarregados e novos são solicitados aos workers. O raio define a região quadrada de chunks que permanece carregada.
 
-A região inicial padrão possui 9 × 9 chunks, de coordenadas -4 a 4 nos eixos X e Z; a configuração permite alterar esse raio. O modo padrão preenche uma camada plana. O modo opcional `TERRAIN_MODE=heightmap` usa ruído de valor 2D determinístico com `TERRAIN_SEED`; o campo `layer_height` define a altura máxima das colunas. As amostras usam coordenadas globais, evitando descontinuidade nas fronteiras entre chunks.
+A região inicial padrão possui 9 × 9 chunks, de coordenadas -4 a 4 nos eixos X e Z; a configuração permite alterar esse raio. O modo padrão preenche uma camada plana. O modo opcional `TERRAIN_MODE=heightmap` (ou `procedural`) combina ruído de valor fractal (fBm) em três escalas: formas amplas, colinas e detalhes locais. `TERRAIN_SEED` determina o campo; `layer_height` define a altura máxima das colunas. Cada amostra usa coordenadas globais e interpolação suave, portanto chunks gerados separadamente mantêm a mesma superfície nas fronteiras.
 
 A API `World::set_block(BlockPos, BlockId)` altera um bloco somente quando o chunk correspondente está carregado. Ela é usada pelos benchmarks de atualização e fornece a operação lógica básica para um futuro sistema de edição; a janela ainda não chama essa função.
 

@@ -1,6 +1,12 @@
 use super::{BlockId, Chunk, ChunkCoord, World, WorldConfig};
 
-const HEIGHTMAP_SCALE: i32 = 12;
+// Frequências iniciais em blocos. Cada oitava reduz a escala pela metade.
+const CONTINENT_SCALE: f32 = 192.0;
+const HILLS_SCALE: f32 = 48.0;
+const DETAIL_SCALE: f32 = 16.0;
+const CONTINENT_OCTAVES: u32 = 4;
+const HILLS_OCTAVES: u32 = 4;
+const DETAIL_OCTAVES: u32 = 3;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TerrainMode {
@@ -12,7 +18,12 @@ pub enum TerrainMode {
 impl TerrainMode {
     pub fn from_env() -> Self {
         match std::env::var("TERRAIN_MODE") {
-            Ok(value) if value.eq_ignore_ascii_case("heightmap") => Self::Heightmap,
+            Ok(value)
+                if value.eq_ignore_ascii_case("heightmap")
+                    || value.eq_ignore_ascii_case("procedural") =>
+            {
+                Self::Heightmap
+            }
             _ => Self::Flat,
         }
     }
@@ -115,27 +126,84 @@ pub fn generate_chunk(
     chunk
 }
 
+/// Converte o campo de ruido em uma altura inteira dentro do volume configurado.
 fn height_at(x: i32, z: i32, max_height: i32, seed: u32) -> i32 {
     if max_height <= 1 {
         return 1;
     }
 
-    let cell_x = x.div_euclid(HEIGHTMAP_SCALE);
-    let cell_z = z.div_euclid(HEIGHTMAP_SCALE);
-    let tx = smoothstep(x.rem_euclid(HEIGHTMAP_SCALE) as f32 / HEIGHTMAP_SCALE as f32);
-    let tz = smoothstep(z.rem_euclid(HEIGHTMAP_SCALE) as f32 / HEIGHTMAP_SCALE as f32);
+    // Três escalas independentes evitam que o relevo pareça uma única onda repetida:
+    // continentes/elevações amplas, colinas e variações menores da superfície.
+    let continents = fractal_value_noise(
+        x,
+        z,
+        seed ^ 0xA511_E9B3,
+        CONTINENT_SCALE,
+        CONTINENT_OCTAVES,
+    );
+    let hills = fractal_value_noise(x, z, seed ^ 0x63D8_3595, HILLS_SCALE, HILLS_OCTAVES);
+    let details = fractal_value_noise(x, z, seed ^ 0xB529_7A4D, DETAIL_SCALE, DETAIL_OCTAVES);
 
-    let a = lattice_noise(cell_x, cell_z, seed);
-    let b = lattice_noise(cell_x + 1, cell_z, seed);
-    let c = lattice_noise(cell_x, cell_z + 1, seed);
-    let d = lattice_noise(cell_x + 1, cell_z + 1, seed);
-    let top = lerp(a, b, tx);
-    let bottom = lerp(c, d, tx);
-    let value = lerp(top, bottom, tz).clamp(0.0, 1.0);
+    let combined = (continents * 0.45 + hills * 0.40 + details * 0.15).clamp(0.0, 1.0);
+    // Aumenta o contraste sem introduzir cortes ou descontinuidades no campo.
+    let relief = ((combined - 0.5) * 1.7 + 0.5).clamp(0.0, 1.0);
+    let shaped = relief.powf(1.05);
 
-    (1.0 + value * (max_height - 1) as f32)
+    (1.0 + shaped * (max_height - 1) as f32)
         .round()
         .clamp(1.0, max_height as f32) as i32
+}
+
+/// Ruido de valor fractal (fBm): soma oitavas determinísticas com amplitude decrescente.
+fn fractal_value_noise(
+    x: i32,
+    z: i32,
+    seed: u32,
+    initial_scale: f32,
+    octaves: u32,
+) -> f32 {
+    let mut total = 0.0;
+    let mut amplitude = 1.0;
+    let mut amplitude_sum = 0.0;
+    let mut scale = initial_scale;
+
+    for octave in 0..octaves {
+        let octave_seed = seed.wrapping_add(octave.wrapping_mul(0x9E37_79B9));
+        total += value_noise(x, z, octave_seed, scale) * amplitude;
+        amplitude_sum += amplitude;
+        amplitude *= 0.5;
+        scale *= 0.5;
+    }
+
+    if amplitude_sum == 0.0 {
+        0.5
+    } else {
+        total / amplitude_sum
+    }
+}
+
+/// Ruido interpolado em uma grade global. A amostragem em coordenadas do mundo
+/// garante que gerar um chunk isolado produza os mesmos valores que gerar a região inteira.
+fn value_noise(x: i32, z: i32, seed: u32, scale: f32) -> f32 {
+    let sample_x = x as f32 / scale;
+    let sample_z = z as f32 / scale;
+    let cell_x = sample_x.floor() as i32;
+    let cell_z = sample_z.floor() as i32;
+    let tx = smoothstep(sample_x - cell_x as f32);
+    let tz = smoothstep(sample_z - cell_z as f32);
+
+    let top = lerp(
+        lattice_noise(cell_x, cell_z, seed),
+        lattice_noise(cell_x + 1, cell_z, seed),
+        tx,
+    );
+    let bottom = lerp(
+        lattice_noise(cell_x, cell_z + 1, seed),
+        lattice_noise(cell_x + 1, cell_z + 1, seed),
+        tx,
+    );
+
+    lerp(top, bottom, tz)
 }
 
 fn lattice_noise(x: i32, z: i32, seed: u32) -> f32 {
@@ -267,6 +335,34 @@ mod tests {
                 assert_eq!(world.get_block(BlockPos::new(x, height, z)), BlockId::Air);
             }
         }
+    }
+
+    #[test]
+    fn heightmap_combines_broad_hills_and_small_surface_variations() {
+        let config = WorldConfig {
+            chunk_size: 16,
+            layer_height: 64,
+            chunk_radius: 4,
+        };
+        let world = generate_world_with_mode(config, TerrainMode::Heightmap, 2026);
+        let mut observed_heights = std::collections::HashSet::new();
+        let mut min_height = i32::MAX;
+        let mut max_height = i32::MIN;
+
+        for z in (-80..80).step_by(2) {
+            for x in (-80..80).step_by(2) {
+                let height = column_height(&world, x, z, config.layer_height);
+                observed_heights.insert(height);
+                min_height = min_height.min(height);
+                max_height = max_height.max(height);
+            }
+        }
+
+        assert!(observed_heights.len() >= 12, "poucas alturas distintas: {observed_heights:?}");
+        assert!(
+            max_height - min_height >= 20,
+            "amplitude de relevo insuficiente: {min_height}..={max_height}"
+        );
     }
 
     #[test]

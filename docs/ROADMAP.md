@@ -38,7 +38,7 @@
 - [x] Gerenciamento de uma região de chunks centrada na câmera, com carregamento/descarregamento dinâmico e raio configurável.
 - [x] Geração de dados CPU em pool fixo de workers com fila de solicitações/resultados e descarte de resultados obsoletos.
 - [x] Persistência em arquivos versionados por chunk, com validação de cabeçalho/checksum e restauração de configuração/centro da região.
-- [x] Terreno com diferentes alturas por heightmap determinístico, mantendo o modo plano como padrão.
+- [x] Terreno procedural determinístico por heightmap fractal (fBm), combinando elevações amplas, colinas e detalhes em múltiplas escalas; modo plano preservado como padrão.
 - [x] Recalcular somente o chunk carregado/descarregado e seus seis vizinhos imediatos para atualizar faces de fronteira.
 - [ ] LOD e outras otimizações somente quando os benchmarks justificarem.
 - [ ] Origem flutuante antes de ampliar o mundo para coordenadas muito distantes.

@@ -255,9 +255,9 @@ try {
     # Define explicitamente o ambiente herdado por todos os processos Cargo,
     # incluindo os workers filhos do benchmark de memoria.
     $env:TERRAIN_MODE = $TerrainMode
-    $env:TERRAIN_SEED = $TerrainSeed.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+    $env:TERRAIN_SEED = [string]$TerrainSeed
     if ($TerrainMode -eq "heightmap") {
-        $env:BENCHMARK_TERRAIN_HEIGHT = $TerrainHeight.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+        $env:BENCHMARK_TERRAIN_HEIGHT = [string]$TerrainHeight
     }
     else {
         Remove-Item Env:BENCHMARK_TERRAIN_HEIGHT -ErrorAction SilentlyContinue

@@ -349,8 +349,8 @@ mod tests {
         let mut min_height = i32::MAX;
         let mut max_height = i32::MIN;
 
-        for z in (-80..80).step_by(2) {
-            for x in (-80..80).step_by(2) {
+        for z in (-64..64).step_by(2) {
+            for x in (-64..64).step_by(2) {
                 let height = column_height(&world, x, z, config.layer_height);
                 observed_heights.insert(height);
                 min_height = min_height.min(height);

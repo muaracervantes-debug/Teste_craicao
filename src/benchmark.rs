@@ -343,23 +343,18 @@ fn run_with_terrain(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Str
     let base_configurations = [
         WorldConfig {
             chunk_size: 8,
-            layer_height: 4,
-            chunk_radius: 4,
+            layer_height: BENCHMARK_WORLD_HEIGHT_BLOCKS,
+            chunk_radius: 1,
         },
         WorldConfig {
             chunk_size: 16,
-            layer_height: 4,
-            chunk_radius: 4,
+            layer_height: BENCHMARK_WORLD_HEIGHT_BLOCKS,
+            chunk_radius: 1,
         },
         WorldConfig {
             chunk_size: 32,
-            layer_height: 4,
-            chunk_radius: 4,
-        },
-        WorldConfig {
-            chunk_size: 16,
-            layer_height: 4,
-            chunk_radius: 8,
+            layer_height: BENCHMARK_WORLD_HEIGHT_BLOCKS,
+            chunk_radius: 1,
         },
     ];
     let modes = [
@@ -379,18 +374,25 @@ fn run_with_terrain(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Str
     let file = File::create("benchmark_results.csv")
         .map_err(|error| format!("Não foi possível criar benchmark_results.csv: {error}"))?;
     let mut csv_file = BufWriter::new(file);
-    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,radius,chunks,mode,repeats,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes";
+    let header = "chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,chunks,mode,repeats,generation_median_ms,meshing_median_ms,vertices,triangles,geometry_bytes";
     println!("{header}");
     writeln!(csv_file, "{header}")
         .map_err(|error| format!("Erro ao escrever o cabeçalho do CSV: {error}"))?;
 
     for (config_index, base_config) in base_configurations.into_iter().enumerate() {
         let config = terrain.apply_config(base_config)?;
+        let shape = terrain.world_shape(config)?;
         eprintln!(
-            "[benchmark] configuração {}/{}: {:?}",
+            "[benchmark] configuração {}/{}: {:?}; mundo {}x{}x{} blocos; {}x{}x{} chunks",
             config_index + 1,
             base_configurations.len(),
-            config
+            config,
+            shape.width_blocks,
+            shape.depth_blocks,
+            shape.height_blocks,
+            shape.chunks_x,
+            shape.chunks_z,
+            shape.chunks_y
         );
 
         let mut generation_samples = Vec::with_capacity(repeats);
@@ -440,12 +442,17 @@ fn run_with_terrain(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Str
                 median(std::mem::take(&mut mesh_samples[mode_index])).as_secs_f64() * 1000.0;
             let totals = mesh_totals[mode_index];
             let row = format!(
-                "{},{},{},{},{},{},{},{},{:.3},{:.3},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{},{},{}",
                 config.chunk_size,
                 config.layer_height,
                 terrain.mode_name(),
                 terrain.seed(),
-                config.chunk_radius,
+                shape.width_blocks,
+                shape.depth_blocks,
+                shape.height_blocks,
+                shape.chunks_x,
+                shape.chunks_z,
+                shape.chunks_y,
                 chunk_count,
                 mode.as_str(),
                 repeats,

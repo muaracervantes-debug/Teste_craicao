@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::{
     mesh::{ChunkMesh, MeshingMode, Vertex},
@@ -75,7 +75,11 @@ impl RssSampler {
                 let pids = [pid];
 
                 loop {
-                    system.refresh_processes(ProcessesToUpdate::Some(&pids), true);
+                    system.refresh_processes_specifics(
+                        ProcessesToUpdate::Some(&pids),
+                        true,
+                        ProcessRefreshKind::nothing().with_memory(),
+                    );
                     if let Some(process) = system.process(pid) {
                         let bytes = process.memory();
                         worker_current.store(bytes, Ordering::Relaxed);
@@ -252,12 +256,13 @@ pub(super) fn run_worker(args: &[String]) -> Result<(), String> {
     let chunk_size = parse_i32(&args[1], "chunk_size")?;
     let layer_height = parse_i32(&args[2], "layer_height")?;
     let chunk_radius = parse_i32(&args[3], "radius")?;
-    let passes = parse_u64(&args[4], "passes")? as usize;
+    let passes = parse_u64(&args[4], "passes")?;
 
     if !(1..=1000).contains(&passes) {
         return Err("A quantidade de passagens deve ficar entre 1 e 1000.".to_owned());
     }
 
+    let passes = passes as usize;
     let config = WorldConfig {
         chunk_size,
         layer_height,

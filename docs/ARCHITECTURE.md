@@ -5,7 +5,7 @@ Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chun
 ## Responsabilidades
 
 - `world`: mantém os dados lógicos dos blocos e o registro dos chunks carregados; gera chunks individualmente e fornece um pool de workers para a geração CPU assíncrona.
-- `mesh`: converte os dados de um chunk em vértices e índices, com Face Culling, Greedy Meshing e Binary Greedy Meshing.
+- `mesh`: converte os dados de um chunk em vértices e índices, com Face Culling, Greedy Meshing, Binary Greedy Meshing e Streaming Binary Greedy Meshing (SBGM).
 - `benchmark`: mede geração, construção completa de malhas, reconstrução incremental e construção paralela na CPU; o benchmark GPU mede criação/transferência dos buffers em um dispositivo wgpu sem superfície.
 - `renderer`: mantém os recursos da GPU, renderiza uma malha por chunk e desenha a grade de bordas dos chunks.
 - `app`: inicializa janela, superfície gráfica, entrada e ciclo principal.
@@ -44,7 +44,11 @@ A malha é construída por chunk. Para cada bloco sólido, o mesher testa seus s
 
 A consulta de vizinhos passa pelo gerenciador do mundo, portanto também funciona nas bordas entre chunks. Isso evita que faces internas sejam geradas somente porque a fronteira entre chunks foi atravessada.
 
-A implementação disponibiliza três algoritmos. O Face Culling de referência emite uma quad para cada face exposta. O Greedy Meshing percorre máscaras 2D booleanas por orientação e camada, unindo células adjacentes em retângulos coplanares. O Binary Greedy Meshing empacota a ocupação e as faces visíveis em linhas de 64 bits; operações bitwise calculam a visibilidade entre planos e identificam trechos contíguos para a união em retângulos. Nos dois algoritmos greedy, a união acontece somente dentro do chunk atual e as faces de fronteira consultam os chunks vizinhos. O Binary Greedy opera diretamente em chunks de até 64 blocos por eixo; acima desse limite usa Greedy convencional como fallback. Os três algoritmos continuam produzindo o formato convencional de vértices e índices do renderer. O modo é selecionado por `MESH_MODE=greedy` ou `MESH_MODE=binary_greedy`; sem essa variável, o protótipo mantém Face Culling como padrão até que os benchmarks no hardware de destino justifiquem a troca.
+A implementação disponibiliza quatro algoritmos. O Face Culling de referência emite uma quad para cada face exposta. O Greedy Meshing percorre máscaras 2D booleanas por orientação e camada, unindo células adjacentes em retângulos coplanares. O Binary Greedy Meshing empacota a ocupação e as faces visíveis em linhas de 64 bits; operações bitwise calculam a visibilidade entre planos e identificam trechos contíguos para a união em retângulos. O Streaming Binary Greedy Meshing (SBGM) adapta a ideia de streaming por fatias ao armazenamento X-contíguo do projeto: percorre o chunk em Z, mantém duas fatias consecutivas de máscaras e estado O(S²) para comprimentos de execução, emitindo faces X/Y quando a próxima fatia encerra uma execução e mesclando faces Z na fatia atual. Isso evita construir seis máscaras de faces para o volume inteiro e melhora a localidade das leituras do armazenamento de blocos.
+
+Nos algoritmos greedy, a união acontece somente dentro do chunk atual e as faces de fronteira consultam os chunks vizinhos. Binary Greedy e SBGM operam diretamente em chunks de até 64 blocos por eixo; acima desse limite usam Greedy convencional como fallback. Os quatro algoritmos continuam produzindo o formato convencional de vértices e índices do renderer. Os modos são selecionados por `MESH_MODE=greedy`, `MESH_MODE=binary_greedy` ou `MESH_MODE=sbgm`; sem essa variável, o protótipo mantém Face Culling como padrão até que os benchmarks no hardware de destino justifiquem a troca.
+
+A implementação SBGM é uma adaptação em Rust, não uma tradução direta da versão C++ SIMD. O conceito foi inspirado no projeto experimental [dmadevice/streaming-binary-greedy-meshing](https://github.com/dmadevice/streaming-binary-greedy-meshing).
 
 ## Geração assíncrona e streaming
 
@@ -77,7 +81,7 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 
 ## Benchmark de geração e malhagem
 
-`cargo run --release -- --benchmark` executa medições de CPU sem inicializar a janela ou a GPU. O programa mede geração de mundo e construção de malhas com os três algoritmos em várias combinações de tamanho de chunk e raio. O resultado é CSV e usa a mediana de múltiplas execuções. O benchmark não mede upload, rasterização ou FPS.
+`cargo run --release -- --benchmark` executa medições de CPU sem inicializar a janela ou a GPU. O programa mede geração de mundo e construção de malhas com os quatro algoritmos em várias combinações de tamanho de chunk e raio. O resultado é CSV e usa a mediana de múltiplas execuções. O benchmark não mede upload, rasterização ou FPS.
 
 ## Benchmarks de atualização incremental
 
@@ -86,7 +90,7 @@ Os comandos `--benchmark-partial-update` e `--benchmark-boundary-update` geram u
 - Atualização parcial: remove um bloco no interior do chunk central e mede a reconstrução de somente esse chunk.
 - Atualização de fronteira: remove um bloco junto à face positiva de X e mede o chunk central e seus seis vizinhos ortogonais carregados. Essa seleção reproduz a política atual de invalidação; embora a alteração esteja em uma única face, todos os vizinhos carregados são reconstruídos.
 
-Cada cenário executa Face Culling, Greedy Meshing e Binary Greedy Meshing, usa a mediana das repetições e gera um CSV separado. O arquivo registra quantos chunks foram reconstruídos e o tamanho resultante da geometria.
+Cada cenário executa Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM, usa a mediana das repetições e gera um CSV separado. O arquivo registra quantos chunks foram reconstruídos e o tamanho resultante da geometria.
 
 ## Benchmark de atualização CPU + GPU
 
@@ -108,7 +112,7 @@ O benchmark não mede rasterização, apresentação, FPS nem uso total da GPU. 
 
 ## Benchmark de construção paralela
 
-`cargo run --release -- --benchmark-parallel` compara a construção de todas as malhas CPU de uma região plana de 17 × 17 chunks (289 chunks), para os três algoritmos. São testadas 1, 2, 4 e 8 threads. Uma thread representa a execução sequencial; as outras configurações dividem os chunks entre workers usando `std::thread::scope`.
+`cargo run --release -- --benchmark-parallel` compara a construção de todas as malhas CPU de uma região plana de 17 × 17 chunks (289 chunks), para os quatro algoritmos. São testadas 1, 2, 4 e 8 threads. Uma thread representa a execução sequencial; as outras configurações dividem os chunks entre workers usando `std::thread::scope`.
 
 A lista de chunks é preparada e ordenada antes da medição. O benchmark registra duas durações: `end_to_end`, que inclui criação e junção das threads, e `mesh_phase`, iniciada depois que todos os workers foram criados e sincronizados. A fase de malhagem ainda inclui sincronização e junção, mas exclui a criação dos workers. O CSV calcula aceleração e eficiência paralela a partir de `mesh_phase`, além da aceleração ponta a ponta. A estratégia cria threads por execução e não pressupõe um pool persistente de workers.
 

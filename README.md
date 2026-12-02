@@ -86,7 +86,7 @@ Esta é uma implementação Rust adaptada à estrutura de armazenamento e ao for
 
 ## Benchmark de CPU
 
-O benchmark original roda sem abrir janela ou inicializar a GPU. Ele compara geração do mundo, tempo de construção das malhas, quantidade de vértices/triângulos e memória estimada da geometria entre Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM, em diferentes tamanhos de chunk e regiões.
+O benchmark original roda sem abrir janela ou inicializar a GPU. Ele compara Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM com chunks de 8, 16 e 32 blocos por eixo. **Todos os tamanhos usam exatamente a mesma região física de 128 × 128 × 64 blocos (1.048.576 voxels)**; somente a divisão dessa região em chunks muda. Assim, um tamanho de chunk não recebe vantagem por processar menos terreno.
 
 ```powershell
 cargo run --release -- --benchmark
@@ -139,7 +139,7 @@ Para comparar a construção das malhas com diferentes quantidades de threads:
 cargo run --release -- --benchmark-parallel
 ```
 
-O teste usa uma região de 17 × 17 chunks (289 chunks), compara Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV registra a quantidade de repetições. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
+O teste usa a mesma região física de 128 × 128 × 64 blocos, dividida em 8 × 8 × 4 chunks quando o tamanho é 16. Compara Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM e testa 1, 2, 4 e 8 threads. A execução com uma thread é a referência sequencial. O CSV registra a quantidade de repetições. O CSV separa o tempo total (inclui criação e junção das threads) do tempo da fase de malhagem (medido depois que todos os workers foram criados e sincronizados). Também registra aceleração (`speedup`) e eficiência paralela da fase de malhagem, além da aceleração ponta a ponta. A geração do mundo e a ordenação/preparação da lista de chunks ficam fora das medições. O resultado é salvo em `benchmark_parallel_results.csv`.
 
 ### Benchmark de memória RAM
 
@@ -149,7 +149,7 @@ Para medir a memória residente do processo durante a construção das malhas:
 cargo run --release -- --benchmark-memory --repeats 20
 ```
 
-O benchmark usa as mesmas quatro configurações do benchmark principal e executa cada algoritmo em um processo filho separado. Isso evita que páginas de heap mantidas pelo alocador de um algoritmo contaminem a medição do seguinte. O mundo é gerado antes da leitura-base; depois, as malhas de todos os chunks são construídas e mantidas simultaneamente até o fim de cada passagem. O monitor consulta a memória residente do processo em intervalos nominais de 1 ms. O parâmetro `--repeats` define quantas passagens completas são realizadas para aumentar a chance de observar o pico.
+O benchmark compara chunks de 8, 16 e 32 blocos por eixo usando a mesma região física de 128 × 128 × 64 blocos. Isso resulta, respectivamente, em 2.048, 256 e 32 chunks. Cada algoritmo é executado em um processo filho separado. Isso evita que páginas de heap mantidas pelo alocador de um algoritmo contaminem a medição do seguinte. O mundo é gerado antes da leitura-base; depois, as malhas de todos os chunks são construídas e mantidas simultaneamente até o fim de cada passagem. O monitor consulta a memória residente do processo em intervalos nominais de 1 ms. O parâmetro `--repeats` define quantas passagens completas são realizadas para aumentar a chance de observar o pico.
 
 O arquivo `benchmark_memory.csv` registra:
 
@@ -201,9 +201,9 @@ $env:BENCHMARK_TERRAIN_HEIGHT = "64"
 cargo run --release -- --benchmark-all --repeats 20
 ```
 
-O valor `heightmap` também pode ser usado em `TERRAIN_MODE`. O padrão de altura procedural do benchmark é 64 blocos quando `BENCHMARK_TERRAIN_HEIGHT` não é informado. Para executar o conjunto completo, a altura precisa ser de pelo menos 33 blocos: os benchmarks de atualização usam chunks de 16 blocos de altura e precisam de três camadas verticais para reconstruir o chunk alterado e seus seis vizinhos. Os CSVs identificam cada linha com `terrain_mode` e `terrain_seed`; `layer_height` registra a altura usada. A configuração de terreno é aplicada de forma uniforme nos testes de malhagem completa, atualizações, paralelismo, RAM e GPU.
+O valor `heightmap` também pode ser usado em `TERRAIN_MODE`. O padrão de altura procedural do benchmark é 64 blocos quando `BENCHMARK_TERRAIN_HEIGHT` não é informado. Para comparar chunks de 8, 16 e 32 blocos sem alterar o volume físico, a altura configurada precisa ser múltipla de 32; a largura e a profundidade permanecem em 128 blocos. O valor também precisa ser de pelo menos 48 blocos para os testes de atualização com chunk 16 manterem três camadas verticais disponíveis. Os CSVs registram dimensões do mundo e quantidade de chunks em cada linha, além de `terrain_mode` e `terrain_seed`. A configuração de terreno é aplicada uniformemente nos testes de malhagem completa, atualizações, paralelismo, RAM e GPU.
 
-O relatório `benchmark_report.json` inclui um objeto `terrain` com modo, seed e altura máxima.
+O relatório `benchmark_report.json` inclui um objeto `terrain` com modo, seed e altura máxima, além de um objeto `world` com dimensões físicas, volume em voxels e a confirmação de que os limites são iguais nas comparações de tamanho de chunk.
 
 Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela, medição de RAM e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os seis resultados são gravados em CSV na pasta raiz.
 

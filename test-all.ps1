@@ -65,7 +65,7 @@ function Invoke-CargoStep {
     $ExitCode = $LASTEXITCODE
 
     if ($ExitCode -ne 0) {
-        throw "A etapa '$Name' falhou. Código de saída: $ExitCode."
+        throw "A etapa '$Name' falhou. Codigo de saida: $ExitCode."
     }
 
     $script:CompletedSteps += [pscustomobject]@{
@@ -122,12 +122,12 @@ function Import-BenchmarkSection {
 
     $CsvPath = Join-Path $ProjectRoot $FileName
     if (-not (Test-Path -LiteralPath $CsvPath -PathType Leaf)) {
-        throw "Arquivo de benchmark não encontrado: $FileName."
+        throw "Arquivo de benchmark nao encontrado: $FileName."
     }
 
     $CsvRows = @(Import-Csv -LiteralPath $CsvPath)
     if ($CsvRows.Count -eq 0) {
-        throw "O CSV está vazio ou contém somente o cabeçalho: $FileName."
+        throw "O CSV esta vazio ou contem somente o cabecalho: $FileName."
     }
 
     $Headers = @($CsvRows[0].PSObject.Properties.Name)
@@ -151,7 +151,7 @@ function Import-BenchmarkSection {
     }
 
     if (-not $ContainsSbgm) {
-        throw "A seção '$Key' não contém resultados do SBGM: $FileName."
+        throw "A secao '$Key' nao contem resultados do SBGM: $FileName."
     }
 
     return [ordered]@{
@@ -202,34 +202,34 @@ function Get-HardwareMetadata {
 Push-Location $ProjectRoot
 try {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-        throw "Cargo não foi encontrado. Instale o Rust e abra um terminal com cargo no PATH."
+        throw "Cargo nao foi encontrado. Instale o Rust e abra um terminal com cargo no PATH."
     }
 
     Write-Host "Projeto: $ProjectRoot"
-    Write-Host "Repetições dos benchmarks: $Repeats"
+    Write-Host "Repeticoes dos benchmarks: $Repeats"
 
-    # Formata o código e confirma que não restaram diferenças de formatação.
-    Invoke-CargoStep -Name "Formatar código Rust" -Arguments @("fmt", "--all")
-    Invoke-CargoStep -Name "Verificar formatação" -Arguments @("fmt", "--all", "--", "--check")
+    # Formata o codigo e confirma que nao restaram diferencas de formatacao.
+    Invoke-CargoStep -Name "Formatar codigo Rust" -Arguments @("fmt", "--all")
+    Invoke-CargoStep -Name "Verificar formatacao" -Arguments @("fmt", "--all", "--", "--check")
 
-    # Testes automatizados e validação de compilação.
+    # Testes automatizados e validacao de compilacao.
     Invoke-CargoStep -Name "Testes automatizados" -Arguments @("test", "--all-targets")
-    Invoke-CargoStep -Name "Verificação de compilação" -Arguments @("check", "--all-targets")
+    Invoke-CargoStep -Name "Verificacao de compilacao" -Arguments @("check", "--all-targets")
     Invoke-CargoStep -Name "Build Release" -Arguments @("build", "--release", "--bin", "teste_craicao")
 
-    # Remove resultados de execuções anteriores para impedir mistura de dados.
+    # Remove resultados de execucoes anteriores para impedir mistura de dados.
     Remove-Item -LiteralPath $ReportPath -Force -ErrorAction SilentlyContinue
     foreach ($CsvFile in $CsvFiles) {
         Remove-Item -LiteralPath (Join-Path $ProjectRoot $CsvFile) -Force -ErrorAction SilentlyContinue
     }
 
     # Executa todos os benchmarks, inclusive RAM e GPU.
-    Invoke-CargoStep -Name "Todos os benchmarks (CPU, atualizações, paralelo, RAM e GPU)" -Arguments @(
+    Invoke-CargoStep -Name "Todos os benchmarks (CPU, atualizacoes, paralelo, RAM e GPU)" -Arguments @(
         "run", "--release", "--", "--benchmark-all", "--repeats", $Repeats.ToString()
     )
 
-    # Importa cada CSV para uma seção nomeada. As colunas numéricas são convertidas
-    # em números JSON, preservando cada benchmark com seu próprio esquema.
+    # Importa cada CSV para uma secao nomeada. As colunas numericas sao convertidas
+    # em numeros JSON, preservando cada benchmark com seu proprio esquema.
     Write-Host ""
     Write-Host "=== Consolidar resultados ===" -ForegroundColor Cyan
     $Results = [ordered]@{}
@@ -263,26 +263,26 @@ try {
     $Json = $Report | ConvertTo-Json -Depth 12
     Set-Content -LiteralPath $ReportPath -Value $Json -Encoding UTF8
 
-    # Reabre o relatório para validar JSON e conferir se todas as seções estão presentes.
+    # Reabre o relatorio para validar JSON e conferir se todas as secoes estao presentes.
     $ParsedReport = Get-Content -LiteralPath $ReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($ParsedReport.schema_version -ne 1) {
-        throw "O relatório JSON não passou na validação do schema."
+        throw "O relatorio JSON nao passou na validacao do schema."
     }
     foreach ($Section in $BenchmarkSections) {
         if ($null -eq $ParsedReport.benchmarks.PSObject.Properties[$Section.Key]) {
-            throw "A seção '$($Section.Key)' não foi encontrada no relatório final."
+            throw "A secao '$($Section.Key)' nao foi encontrada no relatorio final."
         }
     }
 
-    # Os CSVs são intermediários; o usuário recebe somente o relatório consolidado.
+    # Os CSVs sao intermediarios; o usuario recebe somente o relatorio consolidado.
     foreach ($CsvFile in $CsvFiles) {
         Remove-Item -LiteralPath (Join-Path $ProjectRoot $CsvFile) -Force
     }
 
     Write-Host ""
-    Write-Host "RELATÓRIO ÚNICO GERADO E VALIDADO:" -ForegroundColor Green
+    Write-Host "RELATORIO UNICO GERADO E VALIDADO:" -ForegroundColor Green
     Write-Host $ReportPath -ForegroundColor Green
-    Write-Host "Todas as seis categorias estão separadas dentro de benchmark_report.json."
+    Write-Host "Todas as seis categorias estao separadas dentro de benchmark_report.json."
 }
 catch {
     Write-Host ""

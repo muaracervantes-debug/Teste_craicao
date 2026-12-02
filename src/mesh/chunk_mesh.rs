@@ -227,9 +227,7 @@ impl ChunkMesh {
                             if slice + 1 < size {
                                 occupancy[(slice + 1) * size + v]
                             } else {
-                                binary_external_neighbor_row(
-                                    chunk, world, face_index, slice, v, size,
-                                )
+                                binary_external_neighbor_row(chunk, world, face_index, slice, v, size)
                             }
                         } else if slice > 0 {
                             occupancy[(slice - 1) * size + v]
@@ -242,13 +240,7 @@ impl ChunkMesh {
                         visible_rows[v] = current & !neighbor;
                     }
 
-                    merge_binary_face_rows(
-                        &mut mesh,
-                        chunk,
-                        face_index,
-                        slice,
-                        &mut visible_rows,
-                    );
+                    merge_binary_face_rows(&mut mesh, chunk, face_index, slice, &mut visible_rows);
                 }
             }
         }
@@ -376,8 +368,7 @@ fn merge_binary_face_rows(
 
             let [x, y, z] = mask_local_coords(face_index, slice, u, v);
             let base = chunk.block_world_position(x, y, z);
-            let corners =
-                greedy_face_corners(base, face_index, width as i32, height as i32);
+            let corners = greedy_face_corners(base, face_index, width as i32, height as i32);
             mesh.push_face(corners, color);
         }
     }
@@ -556,12 +547,9 @@ mod tests {
                         ^ y.wrapping_mul(151)
                         ^ z.wrapping_mul(199)
                         ^ (x * z).wrapping_mul(17))
-                        .unsigned_abs();
+                    .unsigned_abs();
                     if hash % 5 == 0 || (x + z + y) % 11 == 0 {
-                        let _ = world.set_block(
-                            crate::world::BlockPos::new(x, y, z),
-                            BlockId::Air,
-                        );
+                        let _ = world.set_block(crate::world::BlockPos::new(x, y, z), BlockId::Air);
                     }
                 }
             }

@@ -134,7 +134,11 @@ fn run_scenario_with_world(
         chunks_to_rebuild.len()
     );
 
-    for mode in [MeshingMode::FaceCulling, MeshingMode::Greedy] {
+    for mode in [
+        MeshingMode::FaceCulling,
+        MeshingMode::Greedy,
+        MeshingMode::BinaryGreedy,
+    ] {
         let mut samples = Vec::with_capacity(repeats);
         let mut last_totals = MeshTotals::default();
 

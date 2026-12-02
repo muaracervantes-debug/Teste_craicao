@@ -195,6 +195,7 @@ fn run_scenario(
         MeshingMode::FaceCulling,
         MeshingMode::Greedy,
         MeshingMode::BinaryGreedy,
+        MeshingMode::StreamingBinaryGreedy,
     ] {
         // Uma execução descartada aquece os caminhos do driver e do alocador.
         run_one_iteration(gpu, world, changed_position, chunks_to_rebuild, mode)?;

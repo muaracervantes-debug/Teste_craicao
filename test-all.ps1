@@ -131,7 +131,11 @@ function Import-BenchmarkSection {
     }
 
     $Headers = @($CsvRows[0].PSObject.Properties.Name)
-    foreach ($RequiredColumn in @("terrain_mode", "terrain_seed")) {
+    foreach ($RequiredColumn in @(
+        "terrain_mode", "terrain_seed",
+        "world_width_blocks", "world_depth_blocks", "world_height_blocks",
+        "chunks_x", "chunks_z", "chunks_y"
+    )) {
         if ($Headers -notcontains $RequiredColumn) {
             throw "A secao '$Key' nao possui a coluna obrigatoria '$RequiredColumn'."
         }
@@ -153,6 +157,20 @@ function Import-BenchmarkSection {
         }
         if ([long]$Row.terrain_seed -ne [long]$script:ExpectedTerrainSeed) {
             throw "Seed incorreta em '$FileName': esperado '$($script:ExpectedTerrainSeed)', encontrado '$($Row.terrain_seed)'. O relatorio nao sera gerado."
+        }
+
+        if ([long]$Row.world_width_blocks -ne 128 -or
+            [long]$Row.world_depth_blocks -ne 128 -or
+            [long]$Row.world_height_blocks -ne [long]$script:ExpectedWorldHeight) {
+            throw "Dimensoes do mundo incorretas em '$FileName': esperado 128 x 128 x $($script:ExpectedWorldHeight), encontrado $($Row.world_width_blocks) x $($Row.world_depth_blocks) x $($Row.world_height_blocks)."
+        }
+
+        $ExpectedChunkCount = [long]$Row.chunks_x * [long]$Row.chunks_z * [long]$Row.chunks_y
+        if ($Headers -contains "chunks" -and [long]$Row.chunks -ne $ExpectedChunkCount) {
+            throw "Quantidade de chunks inconsistente em '$FileName': esperado $ExpectedChunkCount, encontrado $($Row.chunks)."
+        }
+        if ($Headers -contains "total_chunks" -and [long]$Row.total_chunks -ne $ExpectedChunkCount) {
+            throw "Quantidade de chunks inconsistente em '$FileName': esperado $ExpectedChunkCount, encontrado $($Row.total_chunks)."
         }
     }
 
@@ -265,6 +283,11 @@ try {
 
     $script:ExpectedTerrainMode = $TerrainMode
     $script:ExpectedTerrainSeed = $TerrainSeed
+    $script:ExpectedWorldHeight = if ($TerrainMode -eq "heightmap") { $TerrainHeight } else { 64 }
+
+    if (($script:ExpectedWorldHeight % 32) -ne 0) {
+        throw "BENCHMARK_TERRAIN_HEIGHT deve ser multiplo de 32 para manter a mesma altura fisica ao comparar chunks 8, 16 e 32."
+    }
 
     Write-Host "Projeto: $ProjectRoot"
     Write-Host "Repeticoes dos benchmarks: $Repeats"
@@ -312,6 +335,14 @@ try {
             seed = $TerrainSeed
             max_height = $TerrainHeight
         }
+        world = [ordered]@{
+            width_blocks = 128
+            depth_blocks = 128
+            height_blocks = $script:ExpectedWorldHeight
+            voxel_count = [long]128 * 128 * [long]$script:ExpectedWorldHeight
+            dimensions_are_identical_across_chunk_sizes = $true
+            compared_chunk_sizes = @(8, 16, 32)
+        }
         algorithms = @("face_culling", "greedy", "binary_greedy", "sbgm")
         hardware = Get-HardwareMetadata
         validation = [ordered]@{
@@ -323,7 +354,8 @@ try {
             each_benchmark_has_a_separate_named_section = $true
             ram_peak_is_sampled_process_resident_memory = $true
             gpu_memory_is_buffer_size_estimate_not_total_vram = $true
-            note = "Each benchmark section preserves its original CSV columns. Values are not merged across different benchmark types."
+            same_physical_world_dimensions_for_chunk_size_comparisons = $true
+            note = "All chunk-size comparisons use the same 128 x 128 x world-height block region. CSV rows include world dimensions and chunk counts so the report can verify equivalent physical workloads."
         }
         benchmarks = $Results
     }

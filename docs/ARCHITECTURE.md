@@ -116,4 +116,6 @@ O benchmark não mede rasterização, apresentação, FPS nem uso total da GPU. 
 
 A lista de chunks é preparada e ordenada antes da medição. O benchmark registra duas durações: `end_to_end`, que inclui criação e junção das threads, e `mesh_phase`, iniciada depois que todos os workers foram criados e sincronizados. A fase de malhagem ainda inclui sincronização e junção, mas exclui a criação dos workers. O CSV calcula aceleração e eficiência paralela a partir de `mesh_phase`, além da aceleração ponta a ponta. A estratégia cria threads por execução e não pressupõe um pool persistente de workers.
 
-`cargo run --release -- --benchmark-all` executa o benchmark original, os dois cenários de atualização e o teste paralelo. Todos os benchmarks continuam limitados à CPU e devem ser executados em Release para comparação.
+`cargo run --release -- --benchmark-all` executa o benchmark original, os dois cenários de atualização, o teste paralelo e os cenários de atualização CPU + GPU. A opção `--repeats N` define a quantidade de repetições. O benchmark GPU não mede rasterização ou FPS e retorna erro ao processo se não conseguir inicializar o adaptador ou concluir a transferência.
+
+O script `test-all.ps1`, na raiz do repositório, reúne em uma execução a formatação Rust, os testes automatizados, a verificação de compilação, o build Release e todos os cinco conjuntos de benchmarks. Ele verifica a geração dos CSVs e a presença dos resultados SBGM. Execute no PowerShell com `powershell -ExecutionPolicy Bypass -File .\test-all.ps1 -Repeats 20`.

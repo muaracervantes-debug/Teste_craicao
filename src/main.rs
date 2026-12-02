@@ -41,8 +41,18 @@ fn main() {
             "--benchmark-partial-update" => benchmark::run_partial_update(repeats),
             "--benchmark-boundary-update" => benchmark::run_boundary_update(repeats),
             "--benchmark-parallel" => benchmark::run_parallel(repeats),
-            "--benchmark-gpu" => benchmark::run_gpu(repeats),
-            "--benchmark-all" => benchmark::run_all(repeats),
+            "--benchmark-gpu" => {
+                if let Err(error) = benchmark::run_gpu(repeats) {
+                    eprintln!("[benchmark-gpu] falha: {error}");
+                    std::process::exit(1);
+                }
+            }
+            "--benchmark-all" => {
+                if let Err(error) = benchmark::run_all(repeats) {
+                    eprintln!("[benchmark-all] falha: {error}");
+                    std::process::exit(1);
+                }
+            }
             _ => unreachable!("Modo de benchmark filtrado anteriormente."),
         }
         return;

@@ -86,7 +86,7 @@ Esta é uma implementação Rust adaptada à estrutura de armazenamento e ao for
 
 ## Benchmark de CPU
 
-O benchmark original roda sem abrir janela ou inicializar a GPU. Ele compara Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM com chunks de 8, 16 e 32 blocos por eixo. **Todos os tamanhos usam exatamente a mesma região física de 128 × 128 × 64 blocos (1.048.576 voxels)**; somente a divisão dessa região em chunks muda. Assim, um tamanho de chunk não recebe vantagem por processar menos terreno.
+O benchmark original roda sem abrir janela ou inicializar a GPU. Ele compara Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM com chunks de 8, 16 e 32 blocos por eixo. **Todos os tamanhos usam exatamente a mesma região física**; por padrão, ela mede 128 × 128 × 64 blocos (1.048.576 voxels). Se `BENCHMARK_TERRAIN_HEIGHT` for alterado, somente a altura comum muda. Assim, um tamanho de chunk não recebe vantagem por processar menos terreno.
 
 ```powershell
 cargo run --release -- --benchmark
@@ -149,7 +149,7 @@ Para medir a memória residente do processo durante a construção das malhas:
 cargo run --release -- --benchmark-memory --repeats 20
 ```
 
-O benchmark compara chunks de 8, 16 e 32 blocos por eixo usando a mesma região física de 128 × 128 × 64 blocos. Isso resulta, respectivamente, em 2.048, 256 e 32 chunks. Cada algoritmo é executado em um processo filho separado. Isso evita que páginas de heap mantidas pelo alocador de um algoritmo contaminem a medição do seguinte. O mundo é gerado antes da leitura-base; depois, as malhas de todos os chunks são construídas e mantidas simultaneamente até o fim de cada passagem. O monitor consulta a memória residente do processo em intervalos nominais de 1 ms. O parâmetro `--repeats` define quantas passagens completas são realizadas para aumentar a chance de observar o pico.
+O benchmark compara chunks de 8, 16 e 32 blocos por eixo usando a mesma região física, que por padrão mede 128 × 128 × 64 blocos. Isso resulta, respectivamente, em 2.048, 256 e 32 chunks. Cada algoritmo é executado em um processo filho separado. Isso evita que páginas de heap mantidas pelo alocador de um algoritmo contaminem a medição do seguinte. O mundo é gerado antes da leitura-base; depois, as malhas de todos os chunks são construídas e mantidas simultaneamente até o fim de cada passagem. O monitor consulta a memória residente do processo em intervalos nominais de 1 ms. O parâmetro `--repeats` define quantas passagens completas são realizadas para aumentar a chance de observar o pico.
 
 O arquivo `benchmark_memory.csv` registra:
 

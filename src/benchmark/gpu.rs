@@ -42,10 +42,8 @@ struct TimingSamples {
     geometry_bytes: usize,
 }
 
-pub(super) fn run(repeats: usize) {
-    if let Err(error) = run_inner(repeats) {
-        eprintln!("[benchmark-gpu] falha: {error}");
-    }
+pub(super) fn run(repeats: usize) -> Result<(), String> {
+    run_inner(repeats)
 }
 
 fn run_inner(repeats: usize) -> Result<(), String> {

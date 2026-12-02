@@ -134,13 +134,8 @@ fn height_at(x: i32, z: i32, max_height: i32, seed: u32) -> i32 {
 
     // Três escalas independentes evitam que o relevo pareça uma única onda repetida:
     // continentes/elevações amplas, colinas e variações menores da superfície.
-    let continents = fractal_value_noise(
-        x,
-        z,
-        seed ^ 0xA511_E9B3,
-        CONTINENT_SCALE,
-        CONTINENT_OCTAVES,
-    );
+    let continents =
+        fractal_value_noise(x, z, seed ^ 0xA511_E9B3, CONTINENT_SCALE, CONTINENT_OCTAVES);
     let hills = fractal_value_noise(x, z, seed ^ 0x63D8_3595, HILLS_SCALE, HILLS_OCTAVES);
     let details = fractal_value_noise(x, z, seed ^ 0xB529_7A4D, DETAIL_SCALE, DETAIL_OCTAVES);
 
@@ -155,13 +150,7 @@ fn height_at(x: i32, z: i32, max_height: i32, seed: u32) -> i32 {
 }
 
 /// Ruido de valor fractal (fBm): soma oitavas determinísticas com amplitude decrescente.
-fn fractal_value_noise(
-    x: i32,
-    z: i32,
-    seed: u32,
-    initial_scale: f32,
-    octaves: u32,
-) -> f32 {
+fn fractal_value_noise(x: i32, z: i32, seed: u32, initial_scale: f32, octaves: u32) -> f32 {
     let mut total = 0.0;
     let mut amplitude = 1.0;
     let mut amplitude_sum = 0.0;
@@ -358,7 +347,10 @@ mod tests {
             }
         }
 
-        assert!(observed_heights.len() >= 12, "poucas alturas distintas: {observed_heights:?}");
+        assert!(
+            observed_heights.len() >= 12,
+            "poucas alturas distintas: {observed_heights:?}"
+        );
         assert!(
             max_height - min_height >= 20,
             "amplitude de relevo insuficiente: {min_height}..={max_height}"

@@ -23,12 +23,14 @@ const PARALLEL_CONFIG: WorldConfig = WorldConfig {
 pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let config = terrain.apply_config(PARALLEL_CONFIG)?;
     let world = terrain.generate_world(config)?;
-    let file = File::create("benchmark_parallel_results.csv")
-        .map_err(|error| format!("Não foi possível criar benchmark_parallel_results.csv: {error}"))?;
+    let file = File::create("benchmark_parallel_results.csv").map_err(|error| {
+        format!("Não foi possível criar benchmark_parallel_results.csv: {error}")
+    })?;
     let mut csv_file = BufWriter::new(file);
     let header = "chunk_size,layer_height,terrain_mode,terrain_seed,radius,chunks,mode,repeats,threads,end_to_end_median_ms,mesh_phase_median_ms,serial_mesh_phase_ms,mesh_phase_speedup,mesh_phase_efficiency_pct,end_to_end_speedup,vertices,triangles,geometry_bytes";
     println!("{header}");
-    writeln!(csv_file, "{header}").map_err(|error| format!("Erro ao escrever cabeçalho: {error}"))?;
+    writeln!(csv_file, "{header}")
+        .map_err(|error| format!("Erro ao escrever cabeçalho: {error}"))?;
 
     eprintln!(
         "[benchmark-parallel] terreno {} | seed {} | altura {} | mundo preparado: {} chunks; threads testadas: {:?}; repetições: {repeats}",
@@ -115,11 +117,14 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             );
 
             println!("{row}");
-            writeln!(csv_file, "{row}").map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
+            writeln!(csv_file, "{row}")
+                .map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
         }
     }
 
-    csv_file.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
+    csv_file
+        .flush()
+        .map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
 
     eprintln!("[benchmark-parallel] resultados salvos em benchmark_parallel_results.csv");
     Ok(())

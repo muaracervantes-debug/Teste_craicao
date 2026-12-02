@@ -9,9 +9,7 @@ use crate::{
     world::{BlockId, ChunkCoord, World, WorldConfig},
 };
 
-use super::{
-    BenchmarkTerrain, MeshTotals, find_update_target, median, update_neighbor_chunks,
-};
+use super::{BenchmarkTerrain, MeshTotals, find_update_target, median, update_neighbor_chunks};
 
 const UPDATE_CONFIG: WorldConfig = WorldConfig {
     chunk_size: 16,
@@ -20,10 +18,7 @@ const UPDATE_CONFIG: WorldConfig = WorldConfig {
     chunk_radius: 4,
 };
 
-pub(super) fn run_partial_update(
-    repeats: usize,
-    terrain: BenchmarkTerrain,
-) -> Result<(), String> {
+pub(super) fn run_partial_update(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let config = terrain.apply_config(UPDATE_CONFIG)?;
     let world = terrain.generate_world(config)?;
     let (center_chunk, position) = find_update_target(&world, config, false)?;
@@ -40,10 +35,7 @@ pub(super) fn run_partial_update(
     )
 }
 
-pub(super) fn run_boundary_update(
-    repeats: usize,
-    terrain: BenchmarkTerrain,
-) -> Result<(), String> {
+pub(super) fn run_boundary_update(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let config = terrain.apply_config(UPDATE_CONFIG)?;
     let world = terrain.generate_world(config)?;
     let (center_chunk, position) = find_update_target(&world, config, true)?;

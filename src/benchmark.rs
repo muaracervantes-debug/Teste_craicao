@@ -12,7 +12,10 @@ use std::{
 
 use crate::{
     mesh::{ChunkMesh, MeshingMode},
-    world::{BlockId, BlockPos, ChunkCoord, TerrainMode, World, WorldConfig, generate_world_with_mode, MAX_LAYER_HEIGHT},
+    world::{
+        BlockId, BlockPos, ChunkCoord, MAX_LAYER_HEIGHT, TerrainMode, World, WorldConfig,
+        generate_world_with_mode,
+    },
 };
 
 const DEFAULT_TERRAIN_SEED: u32 = 2026;
@@ -48,7 +51,10 @@ impl BenchmarkTerrain {
 
         let seed = match std::env::var("TERRAIN_SEED") {
             Ok(value) => value.parse::<u32>().map_err(|_| {
-                format!("TERRAIN_SEED inválida: {value:?}. Informe um inteiro entre 0 e {}.", u32::MAX)
+                format!(
+                    "TERRAIN_SEED inválida: {value:?}. Informe um inteiro entre 0 e {}.",
+                    u32::MAX
+                )
             })?,
             Err(std::env::VarError::NotPresent) => DEFAULT_TERRAIN_SEED,
             Err(std::env::VarError::NotUnicode(_)) => {
@@ -115,7 +121,11 @@ impl BenchmarkTerrain {
             config.layer_height = height;
         }
         config.validate().map_err(|error| {
-            format!("Configuração do benchmark inválida para terreno {} (seed {}): {error}", self.mode_name(), self.seed)
+            format!(
+                "Configuração do benchmark inválida para terreno {} (seed {}): {error}",
+                self.mode_name(),
+                self.seed
+            )
         })?;
         Ok(config)
     }
@@ -213,16 +223,13 @@ pub(super) fn find_update_target(
         }
         let origin = coord.origin_with_size(config.chunk_size);
         let local_x_start = if boundary_x { config.chunk_size - 1 } else { 0 };
-        let local_x_end = if boundary_x { config.chunk_size } else { config.chunk_size };
+        let local_x_end = config.chunk_size;
 
         for local_y in (0..config.chunk_size).rev() {
             for local_z in 0..config.chunk_size {
                 for local_x in local_x_start..local_x_end {
-                    let position = BlockPos::new(
-                        origin.x + local_x,
-                        origin.y + local_y,
-                        origin.z + local_z,
-                    );
+                    let position =
+                        BlockPos::new(origin.x + local_x, origin.y + local_y, origin.z + local_z);
                     if world.get_block(position) == BlockId::Ground {
                         return Ok((coord, position));
                     }

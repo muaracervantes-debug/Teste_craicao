@@ -6,7 +6,7 @@ use std::{
 
 use crate::{
     mesh::{ChunkMesh, MeshingMode, Vertex},
-    world::{BlockId, BlockPos, ChunkCoord, World, WorldConfig, TerrainMode},
+    world::{BlockId, BlockPos, ChunkCoord, TerrainMode, World, WorldConfig},
 };
 
 use super::{BenchmarkTerrain, MeshTotals, find_update_target, update_neighbor_chunks};

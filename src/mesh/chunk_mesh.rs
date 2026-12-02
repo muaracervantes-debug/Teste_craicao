@@ -298,20 +298,44 @@ impl ChunkMesh {
 
             // As faces normais a X/Y são prolongadas entre as duas fatias.
             stream_x_normal_faces(
-                &mut mesh, chunk, 3, slice, &current.x_neg, &next.x_neg,
-                &mut x_neg_spans, size,
+                &mut mesh,
+                chunk,
+                3,
+                slice,
+                &current.x_neg,
+                &next.x_neg,
+                &mut x_neg_spans,
+                size,
             );
             stream_x_normal_faces(
-                &mut mesh, chunk, 2, slice, &current.x_pos, &next.x_pos,
-                &mut x_pos_spans, size,
+                &mut mesh,
+                chunk,
+                2,
+                slice,
+                &current.x_pos,
+                &next.x_pos,
+                &mut x_pos_spans,
+                size,
             );
             stream_y_normal_faces(
-                &mut mesh, chunk, 1, slice, &current.y_neg, &next.y_neg,
-                &mut y_neg_spans, size,
+                &mut mesh,
+                chunk,
+                1,
+                slice,
+                &current.y_neg,
+                &next.y_neg,
+                &mut y_neg_spans,
+                size,
             );
             stream_y_normal_faces(
-                &mut mesh, chunk, 0, slice, &current.y_pos, &next.y_pos,
-                &mut y_pos_spans, size,
+                &mut mesh,
+                chunk,
+                0,
+                slice,
+                &current.y_pos,
+                &next.y_pos,
+                &mut y_pos_spans,
+                size,
             );
 
             std::mem::swap(&mut current, &mut next);
@@ -366,7 +390,6 @@ impl ChunkMesh {
             + self.indices.len() * std::mem::size_of::<u32>()
     }
 }
-
 
 /// Duas fatias consecutivas de máscaras de visibilidade usadas pelo SBGM.
 /// Cada bit representa uma célula na dimensão perpendicular à linha.
@@ -464,7 +487,9 @@ fn sbgm_neighbor_is_solid(
     let nz = z as i32 + dz;
 
     if (0..size).contains(&nx) && (0..size).contains(&ny) && (0..size).contains(&nz) {
-        return chunk.get_local(nx as usize, ny as usize, nz as usize).is_solid();
+        return chunk
+            .get_local(nx as usize, ny as usize, nz as usize)
+            .is_solid();
     }
 
     let position = chunk.block_world_position(x, y, z);
@@ -517,9 +542,7 @@ fn stream_x_normal_faces(
 
             let start_z = z + 1 - span;
             let base = chunk.block_world_position(x, start_y, start_z);
-            let corners = greedy_face_corners(
-                base, face_index, span as i32, (y - start_y) as i32,
-            );
+            let corners = greedy_face_corners(base, face_index, span as i32, (y - start_y) as i32);
             mesh.push_face(corners, FACES[face_index].color);
         }
     }
@@ -571,9 +594,7 @@ fn stream_y_normal_faces(
 
             let start_z = z + 1 - span;
             let base = chunk.block_world_position(start_x, y, start_z);
-            let corners = greedy_face_corners(
-                base, face_index, (x - start_x) as i32, span as i32,
-            );
+            let corners = greedy_face_corners(base, face_index, (x - start_x) as i32, span as i32);
             mesh.push_face(corners, FACES[face_index].color);
         }
     }
@@ -920,9 +941,7 @@ mod tests {
         let world = generate_world(config);
         let chunk = world.get_chunk(ChunkCoord::new(0, 0, 0)).unwrap();
 
-        let sbgm = ChunkMesh::build_with_mode(
-            chunk, &world, MeshingMode::StreamingBinaryGreedy,
-        );
+        let sbgm = ChunkMesh::build_with_mode(chunk, &world, MeshingMode::StreamingBinaryGreedy);
 
         assert_eq!(face_coverage(&sbgm), reference_face_coverage(chunk, &world));
         assert_no_overlapping_quads(&sbgm);
@@ -1099,10 +1118,7 @@ mod tests {
         );
     }
 
-    fn reference_face_coverage(
-        chunk: &Chunk,
-        world: &World,
-    ) -> HashSet<(usize, i32, i32, i32)> {
+    fn reference_face_coverage(chunk: &Chunk, world: &World) -> HashSet<(usize, i32, i32, i32)> {
         let mut coverage = HashSet::new();
         let size = chunk.size_usize();
 
@@ -1139,5 +1155,4 @@ mod tests {
 
         coverage
     }
-
 }

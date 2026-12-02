@@ -4,8 +4,8 @@ use std::{
     io::{BufWriter, Write},
     process::Command,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
     time::Duration,

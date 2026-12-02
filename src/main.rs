@@ -30,6 +30,7 @@ fn main() {
                 | "--benchmark-partial-update"
                 | "--benchmark-boundary-update"
                 | "--benchmark-parallel"
+                | "--benchmark-memory"
                 | "--benchmark-gpu"
                 | "--benchmark-all"
         )

@@ -4,7 +4,6 @@ param(
     [int]$Repeats = 20
 )
 
-$ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CsvFiles = @(
     "benchmark_results.csv",

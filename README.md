@@ -162,7 +162,7 @@ O arquivo `benchmark_memory.csv` registra:
 - `peak_additional_ram_bytes`: diferença entre o pico observado e a leitura-base.
 - `ram_after_drop_delta_bytes`: quanto a memória residente final ficou acima da leitura-base após liberar as malhas.
 
-A leitura do processo inclui o runtime, o mundo e as alocações auxiliares; não é um contador isolado das alocações internas do algoritmo. A amostragem pode não capturar picos extremamente breves. A memória residente também pode continuar alta depois de liberar as malhas porque o alocador pode conservar páginas para reutilização; isso, isoladamente, não indica vazamento. Os valores em bytes e MiB são estimativas do uso de RAM do processo, não da VRAM.
+A leitura do processo inclui o runtime, o mundo e as alocações auxiliares; não é um contador isolado das alocações internas do algoritmo. A amostragem pode não capturar picos extremamente breves. A memória residente também pode continuar alta depois de liberar as malhas porque o alocador pode conservar páginas para reutilização; isso, isoladamente, não indica vazamento. As leituras representam a memória residente informada pelo sistema operacional para o processo. O pico é o maior valor observado pelo monitor e pode ficar abaixo de um pico muito breve; não é uma leitura de VRAM.
 
 ### Benchmark de atualização com GPU
 

@@ -64,6 +64,8 @@ fn run_scenario_with_world(
     changed_position: crate::world::BlockPos,
     chunks_to_rebuild: Vec<ChunkCoord>,
 ) -> Result<(), String> {
+    let shape = terrain.world_shape(config)?;
+
     if world.get_block(changed_position) != BlockId::Ground {
         return Err(format!(
             "A posição de teste {changed_position:?} não contém um bloco sólido."
@@ -81,7 +83,7 @@ fn run_scenario_with_world(
     let file = File::create(csv_path)
         .map_err(|error| format!("Não foi possível criar {csv_path}: {error}"))?;
     let mut csv_file = BufWriter::new(file);
-    let header = "scenario,chunk_size,layer_height,terrain_mode,terrain_seed,radius,total_chunks,mode,repeats,rebuilt_chunks,meshing_median_ms,vertices,triangles,geometry_bytes";
+    let header = "scenario,chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,total_chunks,mode,repeats,rebuilt_chunks,meshing_median_ms,vertices,triangles,geometry_bytes";
     println!("{header}");
     writeln!(csv_file, "{header}")
         .map_err(|error| format!("Erro ao escrever o cabeçalho de {csv_path}: {error}"))?;
@@ -139,12 +141,17 @@ fn run_scenario_with_world(
 
         let elapsed_ms = median(samples).as_secs_f64() * 1000.0;
         let row = format!(
-            "{scenario},{},{},{},{},{},{},{},{},{},{:.3},{},{},{}",
+            "{scenario},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{},{}",
             config.chunk_size,
             config.layer_height,
             terrain.mode_name(),
             terrain.seed(),
-            config.chunk_radius,
+            shape.width_blocks,
+            shape.depth_blocks,
+            shape.height_blocks,
+            shape.chunks_x,
+            shape.chunks_z,
+            shape.chunks_y,
             world.chunk_count(),
             mode.as_str(),
             repeats,

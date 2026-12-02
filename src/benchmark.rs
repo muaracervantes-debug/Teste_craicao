@@ -148,7 +148,8 @@ impl BenchmarkTerrain {
             .procedural_height
             .unwrap_or(BENCHMARK_WORLD_HEIGHT_BLOCKS);
 
-        if BENCHMARK_WORLD_WIDTH_BLOCKS % config.chunk_size != 0
+        if config.chunk_size <= 0
+            || BENCHMARK_WORLD_WIDTH_BLOCKS % config.chunk_size != 0
             || BENCHMARK_WORLD_DEPTH_BLOCKS % config.chunk_size != 0
             || config.layer_height < 33
             || config.layer_height % config.chunk_size != 0

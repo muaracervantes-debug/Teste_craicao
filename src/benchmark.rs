@@ -182,9 +182,8 @@ pub fn run(repeats: usize) {
 
         let generation_ms = median(generation_samples).as_secs_f64() * 1000.0;
         for (mode_index, mode) in modes.iter().copied().enumerate() {
-            let meshing_ms = median(std::mem::take(&mut mesh_samples[mode_index]))
-                .as_secs_f64()
-                * 1000.0;
+            let meshing_ms =
+                median(std::mem::take(&mut mesh_samples[mode_index])).as_secs_f64() * 1000.0;
             let totals = mesh_totals[mode_index];
             let row = format!(
                 "{},{},{},{},{},{},{:.3},{:.3},{},{},{}",

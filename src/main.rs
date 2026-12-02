@@ -13,6 +13,16 @@ const MAX_BENCHMARK_REPEATS: usize = 1000;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+
+    // Modo interno usado para medir cada algoritmo em um processo limpo.
+    if arguments.first().is_some_and(|argument| argument == "--benchmark-memory-worker") {
+        if let Err(error) = benchmark::run_memory_worker(&arguments[1..]) {
+            eprintln!("[benchmark-memory-worker] falha: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let benchmark_mode = arguments.iter().find(|argument| {
         matches!(
             argument.as_str(),
@@ -41,6 +51,12 @@ fn main() {
             "--benchmark-partial-update" => benchmark::run_partial_update(repeats),
             "--benchmark-boundary-update" => benchmark::run_boundary_update(repeats),
             "--benchmark-parallel" => benchmark::run_parallel(repeats),
+            "--benchmark-memory" => {
+                if let Err(error) = benchmark::run_memory(repeats) {
+                    eprintln!("[benchmark-memory] falha: {error}");
+                    std::process::exit(1);
+                }
+            }
             "--benchmark-gpu" => {
                 if let Err(error) = benchmark::run_gpu(repeats) {
                     eprintln!("[benchmark-gpu] falha: {error}");

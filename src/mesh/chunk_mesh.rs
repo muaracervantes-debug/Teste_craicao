@@ -238,14 +238,14 @@ impl ChunkMesh {
                             if slice + 1 < size {
                                 occupancy[(slice + 1) * size + v]
                             } else {
-                                binary_external_neighbor_row(chunk, world, face_index, slice, v, size)
+                                binary_external_neighbor_row(
+                                    chunk, world, face_index, slice, v, size,
+                                )
                             }
                         } else if slice > 0 {
                             occupancy[(slice - 1) * size + v]
                         } else {
-                            binary_external_neighbor_row(
-                                chunk, world, face_index, slice, v, size,
-                            )
+                            binary_external_neighbor_row(chunk, world, face_index, slice, v, size)
                         };
 
                         visible_rows[v] = current & !neighbor;

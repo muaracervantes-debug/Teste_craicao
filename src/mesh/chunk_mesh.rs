@@ -835,9 +835,9 @@ mod tests {
         let mut world = generate_world(config);
 
         // Padrão determinístico com vazios, blocos isolados e continuidade nas bordas.
-        for y in 0..8 {
-            for z in -8..16 {
-                for x in -8..16 {
+        for y in 0_i32..8 {
+            for z in -8_i32..16 {
+                for x in -8_i32..16 {
                     let hash = (x.wrapping_mul(73)
                         ^ y.wrapping_mul(151)
                         ^ z.wrapping_mul(199)
@@ -942,7 +942,7 @@ mod tests {
 
         // Padrão determinístico irregular em 27 chunks, incluindo vizinhos nas
         // seis direções do chunk testado e coordenadas globais negativas.
-        for y in 0..24 {
+        for y in 0_i32..24 {
             for z in -8..16 {
                 for x in -8..16 {
                     let hash = (x * 73) ^ (y * 151) ^ (z * 199) ^ (x * z * 17);

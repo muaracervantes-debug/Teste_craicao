@@ -4,8 +4,8 @@ use std::{
     io::{BufWriter, Write},
     process::Command,
     sync::{
-        Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -130,8 +130,8 @@ impl RssSampler {
     }
 }
 
-/// Runs every meshing algorithm in a separate process so the allocator's
-/// retained pages from one algorithm cannot bias the next algorithm's result.
+/// Executa cada algoritmo em um processo separado para evitar interferência
+/// de páginas mantidas pelo alocador entre as medições.
 pub(super) fn run(repeats: usize) -> Result<(), String> {
     let executable = std::env::current_exe()
         .map_err(|error| format!("Não foi possível localizar o executável atual: {error}"))?;
@@ -234,8 +234,8 @@ pub(super) fn run(repeats: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Internal child-process entry point. Its standard output is one CSV data row
-/// consumed by the parent benchmark process.
+/// Entrada interna do processo filho. A saída padrão contém uma linha CSV
+/// consumida pelo processo principal do benchmark.
 pub(super) fn run_worker(args: &[String]) -> Result<(), String> {
     if args.len() != 5 {
         return Err(
@@ -285,8 +285,7 @@ pub(super) fn run_worker(args: &[String]) -> Result<(), String> {
     for pass in 0..passes {
         let mut meshes = Vec::with_capacity(world.chunk_count());
         let mut pass_output_bytes = 0usize;
-        let mut pass_capacity_bytes =
-            meshes.capacity() * std::mem::size_of::<ChunkMesh>();
+        let mut pass_capacity_bytes = meshes.capacity() * std::mem::size_of::<ChunkMesh>();
 
         for chunk in world.chunks() {
             let mesh = ChunkMesh::build_with_mode(chunk, &world, mode);
@@ -310,8 +309,7 @@ pub(super) fn run_worker(args: &[String]) -> Result<(), String> {
     }
 
     let (process_ram_after_drop_bytes, process_ram_peak_bytes) = sampler.stop_and_read();
-    let peak_additional_ram_bytes =
-        process_ram_peak_bytes.saturating_sub(process_ram_before_bytes);
+    let peak_additional_ram_bytes = process_ram_peak_bytes.saturating_sub(process_ram_before_bytes);
 
     // A linha é consumida pelo processo pai; mensagens de diagnóstico vão para stderr.
     println!(
@@ -352,11 +350,9 @@ mod tests {
 
     #[test]
     fn memory_benchmark_has_all_four_meshing_modes() {
-        assert_eq!(MODES.map(MeshingMode::as_str), [
-            "face_culling",
-            "greedy",
-            "binary_greedy",
-            "sbgm",
-        ]);
+        assert_eq!(
+            MODES.map(MeshingMode::as_str),
+            ["face_culling", "greedy", "binary_greedy", "sbgm"]
+        );
     }
 }

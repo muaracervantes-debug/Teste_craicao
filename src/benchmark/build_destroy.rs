@@ -44,7 +44,9 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             let affected = affected_chunks(&positions, chunk_size);
             for position in &positions {
                 if world.get_block(*position) != BlockId::Air {
-                    return Err(format!("A posição inicial da construção não está vazia: {position:?}."));
+                    return Err(format!(
+                        "A posição inicial da construção não está vazia: {position:?}."
+                    ));
                 }
             }
 
@@ -81,7 +83,9 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                     destroy_mesh_samples.push(started.elapsed());
 
                     if totals.vertices == 0 {
-                        return Err(format!("A construção não produziu geometria no cenário {scenario}."));
+                        return Err(format!(
+                            "A construção não produziu geometria no cenário {scenario}."
+                        ));
                     }
                     // Um chunk pode ficar vazio depois da demolição completa; uma malha vazia é válida.
                     std::hint::black_box(destroyed_totals.vertices);
@@ -128,7 +132,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         }
     }
 
-    csv.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
+    csv.flush()
+        .map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
     eprintln!("[benchmark-build-destroy] resultados salvos em benchmark_build_destroy.csv");
     Ok(())
 }
@@ -181,7 +186,9 @@ fn affected_chunks(positions: &[BlockPos], chunk_size: i32) -> Vec<ChunkCoord> {
 fn rebuild(world: &World, chunks: &[ChunkCoord], mode: MeshingMode) -> MeshTotals {
     let mut totals = MeshTotals::default();
     for coord in chunks {
-        let chunk = world.get_chunk(*coord).expect("Chunk afetado deve estar carregado.");
+        let chunk = world
+            .get_chunk(*coord)
+            .expect("Chunk afetado deve estar carregado.");
         totals.include(ChunkMesh::build_with_mode(chunk, world, mode));
     }
     totals
@@ -197,18 +204,26 @@ mod tests {
     fn build_and_destroy_scenarios_start_in_air_and_cover_expected_chunks() {
         let terrain = BenchmarkTerrain::new(TerrainMode::Flat, 2026, None);
         for chunk_size in CHUNK_SIZES {
-            let config = terrain.apply_config(WorldConfig {
-                chunk_size,
-                layer_height: 64,
-                chunk_radius: 1,
-            }).unwrap();
+            let config = terrain
+                .apply_config(WorldConfig {
+                    chunk_size,
+                    layer_height: 64,
+                    chunk_radius: 1,
+                })
+                .unwrap();
             let shape = terrain.world_shape(config).unwrap();
             let world = build_test_world(config, shape);
 
             for crosses in [false, true] {
                 let positions = wall_positions(chunk_size, crosses);
-                assert!(positions.iter().all(|position| world.get_block(*position) == BlockId::Air));
-                let chunks: HashSet<_> = affected_chunks(&positions, chunk_size).into_iter().collect();
+                assert!(
+                    positions
+                        .iter()
+                        .all(|position| world.get_block(*position) == BlockId::Air)
+                );
+                let chunks: HashSet<_> = affected_chunks(&positions, chunk_size)
+                    .into_iter()
+                    .collect();
                 assert_eq!(chunks.len(), if crosses { 2 } else { 1 });
             }
         }

@@ -949,7 +949,7 @@ impl State {
             );
             self.zombies.build_vertices(&mut self.zombie_vertices);
             self.renderer
-                .update_zombies(&self.queue, &self.zombie_vertices);
+                .update_zombies(&self.device, &self.queue, &self.zombie_vertices);
         }
         self.refresh_system_metrics(now);
         self.frames_since_title += 1;

@@ -163,6 +163,55 @@ O teste compara 1, 2, 4 e 8 threads para chunks de 8, 16 e 32 blocos por eixo, s
 
 Esse teste não substitui `--benchmark-parallel`: o benchmark anterior mede somente a reconstrução paralela de malhas em chunk 16. Este novo mede geração paralela e reconstrução para os três tamanhos. O benchmark de atualizações frequentes em vários chunks já existe em `--benchmark-multi-chunk-update`; ele altera 16 chunks distintos por lote e reconstrói suas 16 malhas.
 
+### Benchmark de diferentes formatos de terreno
+
+Para comparar os algoritmos em geometrias que expõem padrões diferentes de faces:
+
+```powershell
+cargo run --release -- --benchmark-terrain-profiles --repeats 20
+```
+
+O teste gera sete perfis determinísticos: superfície plana, colinas, cristas íngremes, terreno em terraços, cavernas, blocos aleatórios e padrão xadrez 3D. Todos usam o mesmo volume físico de 128 × 128 × altura e são comparados com chunks 8, 16 e 32 e os quatro algoritmos. O CSV `benchmark_terrain_profiles.csv` registra blocos sólidos, geometria e tempo mediano de malhagem. Esses perfis são cenários sintéticos de benchmark, não novos modos selecionáveis no jogo.
+
+### Benchmark de construção e destruição
+
+```powershell
+cargo run --release -- --benchmark-build-destroy --repeats 20
+```
+
+O teste constrói e destrói paredes em dois cenários: uma parede contida em um chunk e outra que atravessa uma fronteira entre chunks. Para cada algoritmo, registra separadamente o tempo de alteração dos blocos e o tempo de reconstrução das malhas após construir e após destruir. Compara chunks 8, 16 e 32 na mesma região física. O resultado é salvo em `benchmark_build_destroy.csv`.
+
+### Benchmark de streaming
+
+```powershell
+cargo run --release -- --benchmark-streaming
+```
+
+O teste usa o `ChunkWorkerPool` real do protótipo e desloca uma região de 128 × 128 × altura por uma sequência de posições. Em cada deslocamento, cancela tarefas de geração ainda enfileiradas, solicita os chunks que faltam, descarta resultados de gerações antigas e mantém os chunks que continuam dentro da região desejada. O CSV `benchmark_streaming.csv` registra solicitações, rejeições, cancelamentos, resultados obsoletos, chunks carregados, pendências e o tempo adicional necessário para completar a região final. Os arquivos de cache são isolados em uma pasta temporária e removidos ao final.
+
+### Benchmark de renderização
+
+```powershell
+cargo run --release -- --benchmark-rendering --repeats 20
+```
+
+O teste utiliza o mesmo `Renderer`, shader e pipeline de terreno do protótipo, mas desenha em uma textura offscreen, sem criar janela ou apresentar a imagem na tela. Compara regiões visíveis de raios 1, 2 e 4 e os quatro algoritmos. O CSV `benchmark_rendering.csv` separa construção CPU, upload GPU e tempo ponta a ponta de cada quadro offscreen; também apresenta FPS equivalente calculado a partir desse tempo. Esse valor não é FPS real do jogo: não inclui apresentação da janela, VSync, HUD nem o restante do trabalho por quadro.
+
+### Teste prolongado de estabilidade
+
+```powershell
+cargo run --release -- --benchmark-stability
+```
+
+O teste repete a geração de regiões móveis, alteração e restauração de blocos e reconstrução de malhas até completar 30 segundos. Também verifica invariantes de chunks/blocos e registra ciclos, edições, reconstruções e memória residente observada do processo. Para alterar a duração no PowerShell:
+
+```powershell
+$env:BENCHMARK_STABILITY_SECONDS = "120"
+cargo run --release -- --benchmark-stability
+```
+
+O intervalo aceito é de 1 a 3600 segundos. O resultado é salvo em `benchmark_stability.csv`. Esse teste é um stress test automatizado de CPU/memória; não substitui uma sessão prolongada com janela aberta e apresentação gráfica.
+
 ### Benchmark de memória RAM
 
 Para medir a memória residente do processo durante a construção das malhas:
@@ -223,11 +272,11 @@ $env:BENCHMARK_TERRAIN_HEIGHT = "64"
 cargo run --release -- --benchmark-all --repeats 20
 ```
 
-O valor `heightmap` também pode ser usado em `TERRAIN_MODE`. O padrão de altura procedural do benchmark é 64 blocos quando `BENCHMARK_TERRAIN_HEIGHT` não é informado. Para comparar chunks de 8, 16 e 32 blocos sem alterar o volume físico, a altura configurada precisa ser múltipla de 32; a largura e a profundidade permanecem em 128 blocos. O valor também precisa ser de pelo menos 64 blocos para os testes de atualização com chunk 16 manterem três camadas verticais disponíveis e preservar a comparação com altura divisível por 32. Os CSVs registram dimensões do mundo e quantidade de chunks em cada linha, além de `terrain_mode` e `terrain_seed`. A configuração de terreno é aplicada uniformemente nos testes de malhagem completa, atualizações, paralelismo, RAM e GPU.
+O valor `heightmap` também pode ser usado em `TERRAIN_MODE`. O padrão de altura procedural do benchmark é 64 blocos quando `BENCHMARK_TERRAIN_HEIGHT` não é informado. Para comparar chunks de 8, 16 e 32 blocos sem alterar o volume físico, a altura configurada precisa ser múltipla de 32; a largura e a profundidade permanecem em 128 blocos. O valor também precisa ser de pelo menos 64 blocos para os testes de atualização com chunk 16 manterem três camadas verticais disponíveis e preservar a comparação com altura divisível por 32. Os CSVs registram dimensões do mundo e quantidade de chunks em cada linha, além de `terrain_mode` e `terrain_seed`. A configuração de terreno é aplicada uniformemente nos testes de malhagem completa, atualizações, perfis geométricos, construção/destruição, streaming, paralelismo, estabilidade, RAM e GPU.
 
 O relatório `benchmark_report.json` inclui um objeto `terrain` com modo, seed e altura máxima, além de um objeto `world` com dimensões físicas, volume em voxels e a confirmação de que os limites são iguais nas comparações de tamanho de chunk.
 
-Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, atualizações em vários chunks, construção paralela de malhas, geração e reconstrução paralelas, medição de RAM e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os oito resultados são gravados em CSV na pasta raiz.
+Esse comando executa os benchmarks de geração e malhagem completa, atualizações, construção/destruição, perfis de terreno, construção paralela, streaming, estabilidade, memória RAM, upload GPU e renderização offscreen. Os treze resultados são gravados em CSV na pasta raiz. Os dois testes gráficos precisam de um adaptador wgpu funcional; o benchmark de renderização desenha em textura offscreen e não mede apresentação da janela.
 
 ### Executar toda a validação com um comando
 
@@ -243,16 +292,16 @@ O script `test-all.ps1` executa, em sequência:
 2. Testes automatizados com `cargo test --all-targets`.
 3. Verificação de compilação com `cargo check --all-targets`.
 4. Build Release para Windows.
-5. Todos os sete conjuntos de benchmarks, incluindo RAM, GPU e geração/reconstrução paralelas.
+5. Todos os treze conjuntos de benchmarks, incluindo perfis de terreno, construção/destruição, streaming, estabilidade, paralelismo, RAM, upload GPU e renderização offscreen.
 6. Consolidação dos resultados e validação de um único relatório JSON.
 
-O resultado final é `benchmark_report.json`. Ele possui seções independentes para `full_meshing`, `partial_update`, `boundary_update`, `multi_chunk_update`, `parallel_meshing`, `parallel_world_generation_and_remeshing`, `ram_usage` e `gpu_update`. Cada seção preserva as colunas do benchmark original, com números armazenados como números JSON (não como texto). O arquivo também inclui versão do formato, horário UTC, repetições, algoritmos, informações do hardware disponíveis e estado das etapas de validação. Assim, os dados de benchmarks diferentes não são misturados em uma tabela com colunas incompatíveis.
+O resultado final é `benchmark_report.json`. Ele possui seções independentes para `full_meshing`, `partial_update`, `boundary_update`, `multi_chunk_update`, `parallel_meshing`, `parallel_world_generation_and_remeshing`, `terrain_profiles`, `build_destroy`, `streaming`, `stability`, `rendering`, `ram_usage` e `gpu_update`. Cada seção preserva as colunas do benchmark original, com números armazenados como números JSON (não como texto). O arquivo também inclui versão do formato, horário UTC, repetições, algoritmos, informações do hardware disponíveis e estado das etapas de validação. Assim, os dados de benchmarks diferentes não são misturados em uma tabela com colunas incompatíveis.
 
-Os oito CSVs são usados apenas como arquivos intermediários: depois que o JSON é criado e reaberto com sucesso, o script os remove. Se uma etapa falhar antes da consolidação, os CSVs já produzidos são mantidos para diagnóstico. O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
+Os treze CSVs são usados apenas como arquivos intermediários: depois que o JSON é criado e reaberto com sucesso, o script os remove. Se uma etapa falhar antes da consolidação, os CSVs já produzidos são mantidos para diagnóstico. O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
 
 Os comandos de benchmark executados individualmente continuam produzindo seus CSVs próprios. O relatório único é gerado pelo script `test-all.ps1`.
 
-**Limitações das medições:** o benchmark GPU mede construção da malha, criação e transferência de buffers; não mede rasterização, desenho na tela ou FPS. Para comparações confiáveis, execute em Release, feche aplicações pesadas e mantenha as mesmas condições de hardware.
+**Limitações das medições:** o benchmark GPU de atualização mede construção da malha, criação e transferência de buffers; não mede rasterização. O teste de renderização mede a conclusão de quadros offscreen e calcula um FPS equivalente, mas não mede FPS real de janela, VSync ou HUD. O teste de estabilidade não substitui uma execução manual prolongada com a janela aberta. Para comparações confiáveis, execute em Release, feche aplicações pesadas e mantenha as mesmas condições de hardware.
 
 ## Persistência do mundo
 

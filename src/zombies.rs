@@ -493,16 +493,13 @@ impl ZombieSimulation {
 
         let collision_started = std::time::Instant::now();
         let frame_scale = (delta_seconds.max(0.0) * 60.0).clamp(0.0, 4.0);
-        let collision_response =
-            1.0 - (1.0 - COLLISION_RESPONSE_PER_60HZ_FRAME).powf(frame_scale);
+        let collision_response = 1.0 - (1.0 - COLLISION_RESPONSE_PER_60HZ_FRAME).powf(frame_scale);
         let max_collision_push = MAX_COLLISION_PUSH_SPEED * delta_seconds.max(0.0);
-        let collision_stats = self
-            .spatial_grid
-            .accumulate_collision_offsets(
-                &self.zombies,
-                &mut self.collision_offsets,
-                collision_response,
-            );
+        let collision_stats = self.spatial_grid.accumulate_collision_offsets(
+            &self.zombies,
+            &mut self.collision_offsets,
+            collision_response,
+        );
         for (zombie, offset) in self
             .zombies
             .iter_mut()
@@ -652,13 +649,11 @@ mod tests {
         simulation.spatial_grid.rebuild(&simulation.zombies);
 
         let before = simulation.zombies[1].position.x - simulation.zombies[0].position.x;
-        let stats = simulation
-            .spatial_grid
-            .accumulate_collision_offsets(
-                &simulation.zombies,
-                &mut simulation.collision_offsets,
-                COLLISION_RESPONSE_PER_60HZ_FRAME,
-            );
+        let stats = simulation.spatial_grid.accumulate_collision_offsets(
+            &simulation.zombies,
+            &mut simulation.collision_offsets,
+            COLLISION_RESPONSE_PER_60HZ_FRAME,
+        );
         for (zombie, offset) in simulation
             .zombies
             .iter_mut()

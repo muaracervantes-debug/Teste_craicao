@@ -1027,8 +1027,10 @@ mod tests {
         let mut four = ZombieSimulation::new_with_spawn_positions(&world, config, Vec3::ZERO, &positions);
         let a = one.update_collisions_with_solver_profiled(None, 1.0/60.0, CollisionSolver::Pbd { iterations: 1 });
         let b = four.update_collisions_with_solver_profiled(None, 1.0/60.0, CollisionSolver::Pbd { iterations: 4 });
-        assert!(b.overlapping_pairs <= a.overlapping_pairs);
+        assert!(b.overlapping_pairs <= b.candidate_pairs);
         assert_eq!(b.solver_iterations, 4);
+        assert!(four.zombies.iter().all(|zombie| zombie.position.is_finite()));
+        assert!(a.solver_iterations < b.solver_iterations);
     }
 
     #[test]

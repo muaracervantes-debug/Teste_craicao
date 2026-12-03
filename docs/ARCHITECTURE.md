@@ -8,7 +8,8 @@ Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chun
 - `mesh`: converte os dados de um chunk em vértices e índices, com Face Culling, Greedy Meshing, Binary Greedy Meshing e Streaming Binary Greedy Meshing (SBGM).
 - `benchmark`: mede geração, construção completa de malhas, reconstrução incremental, construção paralela e memória residente do processo; o benchmark GPU mede criação/transferência dos buffers em um dispositivo wgpu sem superfície.
 - `renderer`: mantém os recursos da GPU, renderiza uma malha por chunk e desenha a grade de bordas dos chunks.
-- `app`: inicializa janela, superfície gráfica, entrada e ciclo principal.
+- `app`: inicializa janela, superfície gráfica, entrada, ciclo principal e atualização da simulação de zumbis.
+- `zombies`: mantém os agentes em um vetor compacto e calcula um Flow Field compartilhado por Dijkstra em uma grade horizontal; cada agente apenas consulta a direção local.
 - `debug`: expõe métricas simples durante os testes.
 
 Os dados do mundo não armazenam buffers da GPU. A camada de renderização recebe uma malha pronta e cria os buffers necessários.
@@ -56,6 +57,12 @@ A função `generate_chunk` cria somente os dados CPU de um chunk e não consult
 
 Quando um chunk entra ou sai, somente ele e seus seis vizinhos ortogonais são remalhados, para recalcular as faces que dependem da fronteira. Os chunks fora da região ativa são removidos dos dados CPU e dos buffers GPU.
 
+## Simulação de zumbis e Flow Field
+
+A simulação mantém os zumbis em um vetor contíguo de estruturas pequenas. Todos compartilham um único campo de navegação 2D, calculado a partir do centro da câmera. O campo usa células de 4 × 4 blocos e Dijkstra com oito vizinhos; a diferença de altura entre células adiciona custo ao deslocamento, favorecendo trajetos menos íngremes. O campo é atualizado em intervalos de 250 ms ou quando o alvo muda de célula. Cada zumbi consulta a direção pré-calculada e se move a velocidade própria, sem executar busca de caminho individual. A primeira versão não possui colisão entre zumbis nem obstáculos construídos.
+
+A representação visual é um disco verde horizontal de 12 segmentos. Todos os triângulos são gerados em uma lista única e enviados para um buffer dinâmico; o renderer desenha a população inteira em uma chamada. A quantidade padrão é 500 e pode ser ajustada por `ZOMBIE_COUNT`, com limite de 5.000.
+
 ## Persistência
 
 O `ChunkStore` grava um arquivo versionado para cada coordenada global, armazenando tamanho, coordenadas, comprimento do payload e checksum antes dos bytes compactos dos blocos. O carregamento valida a versão, os metadados, o tamanho, o checksum e os identificadores de bloco; um arquivo inválido é rejeitado e o chunk é regenerado. Os dados ficam separados por tamanho do chunk, altura máxima, modo de terreno e seed para evitar misturar mundos incompatíveis.
@@ -75,7 +82,7 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 ## Limitações intencionais desta versão
 
 - Sem edição de blocos pela interface/janela; a alteração programática via `World::set_block` é usada pelos benchmarks.
-- Sem jogador, entidades ou estruturas de gameplay.
+- Sem jogador, combate, colisões ou estruturas de gameplay; os zumbis existem apenas como agentes de teste de navegação.
 - Sem LOD ou Occlusion Culling.
 - Vértices armazenados em coordenadas de mundo em ponto flutuante; origem flutuante será considerada antes de ampliar o mundo para coordenadas muito distantes.
 

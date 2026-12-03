@@ -16,6 +16,11 @@
 - [x] Benchmark de reconstrução de somente um chunk após alteração de bloco.
 - [x] Benchmark de reconstrução do chunk alterado e dos vizinhos em uma alteração de fronteira.
 - [x] Benchmark de atualizações em lote distribuídas por 16 chunks distintos, comparando chunks 8, 16 e 32.
+- [x] Benchmark de construção e destruição de paredes em um chunk e atravessando fronteiras entre chunks.
+- [x] Benchmark de sete perfis geométricos: plano, colinas, cristas íngremes, terraços, cavernas, blocos aleatórios e xadrez 3D.
+- [x] Benchmark de streaming com deslocamento de região, pool real de workers, cancelamento de tarefas antigas e descarte de resultados obsoletos.
+- [x] Benchmark de renderização offscreen com o renderer e shader do protótipo, variando o número de chunks e os algoritmos.
+- [x] Teste prolongado de estabilidade com geração de regiões móveis, edição de blocos, reconstrução de malhas e amostragem de RAM.
 - [x] Benchmark de geração paralela de chunks e reconstrução paralela de malhas com 1, 2, 4 e 8 threads.
 - [x] Benchmark de construção de malhas com 1, 2, 4 e 8 threads, com comparação de aceleração e eficiência.
 - [x] Benchmark headless de atualização CPU + GPU para os cenários parcial e de fronteira, incluindo criação de buffers e conclusão da transferência.
@@ -30,13 +35,14 @@
 - [ ] Validar visualmente no Windows com GPU integrada e dedicada.
 - [x] Adicionar visualização explícita das bordas dos chunks.
 - [ ] Executar os benchmarks no hardware de destino e registrar os resultados reais.
+- [ ] Validar o tempo de quadro offscreen contra uma sessão real com janela, HUD e VSync.
 
 ## Evolução posterior
 
 - [x] Implementar Greedy Meshing experimental e testes de equivalência estrutural.
 - [x] Implementar Binary Greedy Meshing experimental com máscaras u64 e comparação nos benchmarks CPU/GPU.
 - [x] Implementar SBGM experimental com duas fatias rolantes, estado de execução O(S²), testes de cobertura de faces e comparação nos benchmarks CPU/GPU.
-- [x] Adicionar script PowerShell para executar em sequência formatação, testes Rust, verificação de compilação, build Release e todos os benchmarks CPU/RAM/GPU, consolidando os resultados em um único JSON estruturado.
+- [x] Adicionar script PowerShell para executar em sequência formatação, testes Rust, verificação de compilação, build Release e todos os benchmarks CPU/streaming/estabilidade/GPU, consolidando os resultados em um único JSON estruturado.
 - [x] Gerenciamento de uma região de chunks centrada na câmera, com carregamento/descarregamento dinâmico e raio configurável.
 - [x] Geração de dados CPU em pool fixo de workers com fila de solicitações/resultados e descarte de resultados obsoletos.
 - [x] Persistência em arquivos versionados por chunk, com validação de cabeçalho/checksum e restauração de configuração/centro da região.

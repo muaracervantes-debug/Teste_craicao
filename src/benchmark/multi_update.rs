@@ -144,8 +144,12 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
 }
 
 fn select_edits(world: &World, chunk_size: i32) -> Result<Vec<ChunkEdit>, String> {
-    let mut coords: Vec<ChunkCoord> = world.chunks().map(|chunk| chunk.coord()).collect();
-    coords.sort_unstable();
+    let mut coords: Vec<ChunkCoord> = world
+        .chunks()
+        .map(|chunk| chunk.coord())
+        .filter(|coord| coord.y == 0)
+        .collect();
+    coords.sort_unstable_by_key(|coord| (coord.x, coord.z));
 
     let mut selected = Vec::with_capacity(EDITED_CHUNKS_PER_BATCH);
     let mut selected_coords = Vec::with_capacity(EDITED_CHUNKS_PER_BATCH);
@@ -173,7 +177,7 @@ fn find_interior_ground_block(
     chunk_size: i32,
 ) -> Option<BlockPos> {
     let origin = coord.origin_with_size(chunk_size);
-    for y in 1..(chunk_size - 1) {
+    for y in 0..chunk_size {
         for z in 1..(chunk_size - 1) {
             for x in 1..(chunk_size - 1) {
                 let position = BlockPos::new(origin.x + x, origin.y + y, origin.z + z);

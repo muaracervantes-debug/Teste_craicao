@@ -174,6 +174,11 @@ impl ChunkWorkerPool {
         self.workers.len()
     }
 
+    /// Limite de jobs de geração que podem aguardar na fila.
+    pub fn generation_queue_capacity(&self) -> usize {
+        MAX_QUEUED_GENERATION_JOBS
+    }
+
     /// Retorna a quantidade de gerações ainda enfileiradas e em execução.
     /// Usado pelo benchmark de streaming para medir a pressão real sobre o pool.
     pub fn generation_workload(&self) -> (usize, usize) {

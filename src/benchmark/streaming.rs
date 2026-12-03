@@ -18,7 +18,7 @@ const MOVE_CHUNKS_PER_STEP: i32 = 4;
 const MOVEMENTS_PER_AXIS: i32 = 8;
 const SCENARIO_NAME: &str = "high_speed_4_chunks_per_step";
 
-const CSV_HEADER: &str = "record_type,scenario,workers,step,movement_dx,movement_dz,chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,total_chunks,desired_chunks,requested_chunks,requests_rejected,cancelled_queued_jobs,queued_after_submit,active_after_submit,completed_during_grace,stale_results_discarded,pending_after_grace,loaded_after_grace,max_pending_observed,max_queued_observed,max_active_observed,scheduling_ms,grace_ms,step_total_ms,final_region_drain_ms,worker_idle_drain_ms,cumulative_requests,cumulative_rejected,cumulative_cancelled,cumulative_completed,cumulative_stale,loaded_at_end,final_loaded_chunks,success";
+const CSV_HEADER: &str = "record_type,scenario,workers,step,movement_dx,movement_dz,chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,total_chunks,desired_chunks,requested_chunks,requests_rejected,cancelled_queued_jobs,queued_after_submit,active_after_submit,completed_during_grace,stale_results_discarded,pending_after_grace,loaded_after_grace,max_pending_observed,max_queued_observed,max_active_observed,scheduling_ms,grace_ms,step_total_ms,final_region_drain_ms,worker_idle_drain_ms,cumulative_requests,cumulative_rejected,cumulative_cancelled,cumulative_completed,cumulative_stale,loaded_at_end,final_loaded_chunks,success,generation_queue_capacity,burst_submitted,burst_accepted,burst_rejected,burst_completed,burst_peak_queued,burst_peak_active,burst_drain_ms";
 
 pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let config = terrain.apply_config(WorldConfig {
@@ -211,6 +211,7 @@ fn run_scenario(
             total_cancelled,
             total_completed,
             total_stale,
+            pool.generation_queue_capacity(),
         );
         write_row(csv, &row)?;
 
@@ -355,6 +356,17 @@ fn run_scenario(
         ));
     }
 
+    let burst = run_queue_burst(
+        &pool,
+        config,
+        terrain,
+        &store,
+        generation.wrapping_add(1),
+        worker_count,
+    )?;
+    max_queued = max_queued.max(burst.peak_queued);
+    max_active = max_active.max(burst.peak_active);
+
     let summary = summary_row(
         terrain,
         config,
@@ -371,16 +383,19 @@ fn run_scenario(
         final_region_drain_ms,
         worker_idle_drain_ms,
         world.chunk_count(),
+        pool.generation_queue_capacity(),
+        burst,
     );
     write_row(csv, &summary)?;
 
     eprintln!(
-        "[benchmark-streaming] workers={worker_count} concluído: solicitações={}, rejeições={}, cancelamentos={}, resultados obsoletos={}, pico da fila={}, drenagem final={:.3} ms",
+        "[benchmark-streaming] workers={worker_count} concluído: solicitações={}, rejeições={}, cancelamentos={}, obsoletos={}, pico da fila={}, rejeições no burst={}, drenagem final={:.3} ms",
         total_requests,
         total_rejected,
         total_cancelled,
         total_stale,
         max_queued,
+        burst.rejected,
         final_region_drain_ms
     );
 
@@ -444,6 +459,7 @@ fn step_row(
     total_cancelled: usize,
     total_completed: usize,
     total_stale: usize,
+    generation_queue_capacity: usize,
 ) -> Vec<String> {
     vec![
         "step".to_owned(),
@@ -489,6 +505,14 @@ fn step_row(
         loaded.to_string(),
         String::new(),
         String::new(),
+        generation_queue_capacity.to_string(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
     ]
 }
 
@@ -508,6 +532,8 @@ fn summary_row(
     final_region_drain_ms: f64,
     worker_idle_drain_ms: f64,
     loaded: usize,
+    generation_queue_capacity: usize,
+    burst: QueueBurstStats,
 ) -> Vec<String> {
     vec![
         "summary".to_owned(),
@@ -553,7 +579,132 @@ fn summary_row(
         loaded.to_string(),
         loaded.to_string(),
         "true".to_owned(),
+        generation_queue_capacity.to_string(),
+        burst.submitted.to_string(),
+        burst.accepted.to_string(),
+        burst.rejected.to_string(),
+        burst.completed.to_string(),
+        burst.peak_queued.to_string(),
+        burst.peak_active.to_string(),
+        format!("{:.3}", burst.drain_ms),
     ]
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct QueueBurstStats {
+    submitted: usize,
+    accepted: usize,
+    rejected: usize,
+    completed: usize,
+    peak_queued: usize,
+    peak_active: usize,
+    drain_ms: f64,
+}
+
+fn run_queue_burst(
+    pool: &ChunkWorkerPool,
+    config: WorldConfig,
+    terrain: BenchmarkTerrain,
+    store: &ChunkStore,
+    generation: u64,
+    workers: usize,
+) -> Result<QueueBurstStats, String> {
+    let capacity = pool.generation_queue_capacity();
+    let submitted = capacity + workers * 128 + 128;
+    let started = Instant::now();
+    let mut stats = QueueBurstStats {
+        submitted,
+        ..QueueBurstStats::default()
+    };
+
+    // O lote ultrapassa deliberadamente o limite da fila. Os jobs que não
+    // couberem devem ser contabilizados como rejeitados, sem crescer a fila.
+    for index in 0..submitted {
+        let coord = ChunkCoord::new(10_000 + index as i32, 0, -10_000 - workers as i32);
+        if pool.request(
+            config,
+            coord,
+            terrain.mode,
+            terrain.seed(),
+            generation,
+            store.clone(),
+        ) {
+            stats.accepted += 1;
+        } else {
+            stats.rejected += 1;
+        }
+
+        if index % 32 == 31 || stats.rejected > 0 {
+            let (queued, active) = pool.generation_workload();
+            stats.peak_queued = stats.peak_queued.max(queued);
+            stats.peak_active = stats.peak_active.max(active);
+        }
+    }
+
+    let deadline = Instant::now() + STREAM_TIMEOUT;
+    loop {
+        let mut received_any = false;
+        while let Some(result) = pool.try_recv() {
+            received_any = true;
+            if result.generation == generation {
+                stats.completed += 1;
+            } else {
+                return Err(format!(
+                    "Resultado inesperado durante o burst de fila: geração {} em vez de {generation}.",
+                    result.generation
+                ));
+            }
+        }
+
+        let (queued, active) = pool.generation_workload();
+        stats.peak_queued = stats.peak_queued.max(queued);
+        stats.peak_active = stats.peak_active.max(active);
+
+        if queued == 0 && active == 0 {
+            // Com a fila e os workers vazios, todos os resultados já foram enviados.
+            while let Some(result) = pool.try_recv() {
+                if result.generation == generation {
+                    stats.completed += 1;
+                } else {
+                    return Err(format!(
+                        "Resultado inesperado ao finalizar o burst: geração {} em vez de {generation}.",
+                        result.generation
+                    ));
+                }
+            }
+            break;
+        }
+
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "Timeout drenando burst de fila: {} de {} jobs concluídos.",
+                stats.completed,
+                stats.accepted
+            ));
+        }
+
+        if !received_any {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    stats.drain_ms = started.elapsed().as_secs_f64() * 1000.0;
+    if stats.completed != stats.accepted {
+        return Err(format!(
+            "Burst inconsistente: {} jobs aceitos, mas {} resultados recebidos.",
+            stats.accepted,
+            stats.completed
+        ));
+    }
+    if stats.peak_queued > capacity {
+        return Err(format!(
+            "A fila excedeu a capacidade configurada: pico {}, limite {}.",
+            stats.peak_queued,
+            capacity
+        ));
+    }
+
+    Ok(stats)
 }
 
 fn write_row(csv: &mut BufWriter<File>, fields: &[String]) -> Result<(), String> {

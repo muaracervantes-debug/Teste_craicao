@@ -412,7 +412,9 @@ try {
             streaming_uses_one_fixed_stress_trace_per_worker_count = $true
             streaming_worker_counts = @(1, 2, 4, 8)
             streaming_moves_four_chunks_per_step = $true
-            note = "All chunk-size comparisons use the same 128 x 128 x world-height block region. CSV rows include world dimensions and chunk counts so the report can verify equivalent physical workloads. Streaming runs one deterministic high-speed trace for each worker count; --repeats does not multiply that trace."
+            streaming_burst_tests_queue_backpressure = $true
+            streaming_generation_queue_capacity = 2048
+            note = "All chunk-size comparisons use the same 128 x 128 x world-height block region. CSV rows include world dimensions and chunk counts so the report can verify equivalent physical workloads. Streaming runs one deterministic high-speed trace and one bounded-queue saturation burst for each worker count; --repeats does not multiply those scenarios."
         }
         benchmarks = $Results
     }

@@ -131,7 +131,7 @@ pub(super) fn run(terrain: BenchmarkTerrain) -> Result<(), String> {
                     system
                         .process(pid)
                         .map(|process| process.memory())
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
                 );
             }
             next_memory_sample = Instant::now();

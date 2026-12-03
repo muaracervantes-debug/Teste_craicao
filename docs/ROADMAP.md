@@ -15,6 +15,8 @@
 - [x] API lógica para alterar blocos em chunks carregados.
 - [x] Benchmark de reconstrução de somente um chunk após alteração de bloco.
 - [x] Benchmark de reconstrução do chunk alterado e dos vizinhos em uma alteração de fronteira.
+- [x] Benchmark de atualizações em lote distribuídas por 16 chunks distintos, comparando chunks 8, 16 e 32.
+- [x] Benchmark de geração paralela de chunks e reconstrução paralela de malhas com 1, 2, 4 e 8 threads.
 - [x] Benchmark de construção de malhas com 1, 2, 4 e 8 threads, com comparação de aceleração e eficiência.
 - [x] Benchmark headless de atualização CPU + GPU para os cenários parcial e de fronteira, incluindo criação de buffers e conclusão da transferência.
 - [x] Benchmark de RAM residente por algoritmo, com processo isolado, leitura-base, pico, memória após liberar as malhas e capacidade dos buffers CPU.

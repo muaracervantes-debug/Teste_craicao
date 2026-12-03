@@ -7,9 +7,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use crate::world::{
-    ChunkCoord, ChunkStore, ChunkWorkerPool, World, WorldConfig,
-};
+use crate::world::{ChunkCoord, ChunkStore, ChunkWorkerPool, World, WorldConfig};
 
 use super::BenchmarkTerrain;
 
@@ -17,8 +15,16 @@ const STREAM_GRACE: Duration = Duration::from_millis(12);
 const STREAM_TIMEOUT: Duration = Duration::from_secs(120);
 const WORKER_COUNT: usize = 4;
 const MOVEMENT_PATH: [(i32, i32); 10] = [
-    (0, 0), (1, 0), (2, 0), (2, 1), (2, 2),
-    (1, 2), (0, 2), (-1, 2), (-1, 1), (-1, 0),
+    (0, 0),
+    (1, 0),
+    (2, 0),
+    (2, 1),
+    (2, 2),
+    (1, 2),
+    (0, 2),
+    (-1, 2),
+    (-1, 1),
+    (-1, 0),
 ];
 
 pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
@@ -161,7 +167,9 @@ pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Stri
 
     // Depois do percurso, mede quanto falta para a região atual ficar integralmente pronta.
     let final_generation_started = Instant::now();
-    let final_center = *MOVEMENT_PATH.last().expect("O percurso não pode estar vazio.");
+    let final_center = *MOVEMENT_PATH
+        .last()
+        .expect("O percurso não pode estar vazio.");
     let final_desired = desired_region(shape, final_center.0, final_center.1);
     let final_set: HashSet<ChunkCoord> = final_desired.iter().copied().collect();
     let deadline = Instant::now() + STREAM_TIMEOUT;
@@ -226,7 +234,8 @@ pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Stri
     );
     println!("{summary}");
     writeln!(csv, "{summary}").map_err(|error| format!("Erro ao escrever resumo: {error}"))?;
-    csv.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
+    csv.flush()
+        .map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
 
     eprintln!(
         "[benchmark-streaming] concluído: região final {} chunks; máximo pendente observado {}; resultados em benchmark_streaming.csv",
@@ -248,11 +257,10 @@ fn desired_region(
 ) -> Vec<ChunkCoord> {
     let mut coords = Vec::with_capacity(shape.total_chunks());
     for y in 0..shape.chunks_y as i32 {
-        for z in shape.min_chunk_z + offset_z
-            ..shape.min_chunk_z + offset_z + shape.chunks_z as i32
+        for z in shape.min_chunk_z + offset_z..shape.min_chunk_z + offset_z + shape.chunks_z as i32
         {
-            for x in shape.min_chunk_x + offset_x
-                ..shape.min_chunk_x + offset_x + shape.chunks_x as i32
+            for x in
+                shape.min_chunk_x + offset_x..shape.min_chunk_x + offset_x + shape.chunks_x as i32
             {
                 coords.push(ChunkCoord::new(x, y, z));
             }
@@ -281,11 +289,13 @@ mod tests {
     #[test]
     fn moving_region_has_constant_size_and_only_edge_replacements() {
         let terrain = BenchmarkTerrain::new(TerrainMode::Flat, 2026, None);
-        let config = terrain.apply_config(WorldConfig {
-            chunk_size: 16,
-            layer_height: 64,
-            chunk_radius: 4,
-        }).unwrap();
+        let config = terrain
+            .apply_config(WorldConfig {
+                chunk_size: 16,
+                layer_height: 64,
+                chunk_radius: 4,
+            })
+            .unwrap();
         let shape = terrain.world_shape(config).unwrap();
         let first = desired_region(shape, 0, 0);
         let shifted = desired_region(shape, 1, 0);

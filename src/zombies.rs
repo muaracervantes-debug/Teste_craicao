@@ -824,6 +824,52 @@ mod tests {
     }
 
     #[test]
+    fn spatial_grid_cell_sizes_find_every_overlapping_pair_once() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 2,
+        };
+        let world = generate_world(config);
+        let positions: Vec<Vec3> = (0..120)
+            .map(|index| {
+                let x = ((index * 37) % 29) as f32 * 0.31 - 4.0;
+                let z = ((index * 53) % 31) as f32 * 0.29 - 4.0;
+                Vec3::new(x, 0.0, z)
+            })
+            .collect();
+
+        let expected_overlaps = positions
+            .iter()
+            .enumerate()
+            .map(|(a, first)| {
+                positions.iter().skip(a + 1).filter(|second| {
+                    let dx = first.x - second.x;
+                    let dz = first.z - second.z;
+                    dx * dx + dz * dz < (ZOMBIE_RADIUS * 2.0).powi(2)
+                }).count()
+            })
+            .sum::<usize>();
+
+        for cell_size in [0.5, 0.84, 1.0, 2.0, 4.0] {
+            let mut simulation = ZombieSimulation::new_with_spawn_positions_and_grid_size(
+                &world, config, Vec3::ZERO, &positions, cell_size,
+            );
+            let stats = simulation.spatial_grid.accumulate_collision_offsets(
+                &simulation.zombies,
+                &mut simulation.collision_offsets,
+                0.0,
+            );
+
+            assert_eq!(
+                stats.overlapping_pairs, expected_overlaps,
+                "tamanho da célula {cell_size} perdeu ou duplicou pares"
+            );
+            assert!(stats.candidate_pairs >= stats.overlapping_pairs);
+        }
+    }
+
+    #[test]
     fn rebuilding_population_spawns_zombies_at_new_positions() {
         let config = WorldConfig {
             chunk_size: 8,

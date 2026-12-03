@@ -81,11 +81,7 @@ impl ZombieScenario {
                         + fraction * (outer_radius * outer_radius - inner_radius * inner_radius))
                         .sqrt();
                     let angle = index as f32 * GOLDEN_ANGLE;
-                    positions.push(Vec3::new(
-                        angle.cos() * radius,
-                        0.0,
-                        angle.sin() * radius,
-                    ));
+                    positions.push(Vec3::new(angle.cos() * radius, 0.0, angle.sin() * radius));
                 }
             }
             Self::NarrowPassage => {
@@ -102,7 +98,6 @@ impl ZombieScenario {
         positions
     }
 }
-
 
 pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let config = terrain.apply_config(WorldConfig {
@@ -193,13 +188,12 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 simulation = Some(next);
             }
 
-            let mut simulation = simulation
-                .ok_or_else(|| "Repetições deve ser maior que zero.".to_owned())?;
+            let mut simulation =
+                simulation.ok_or_else(|| "Repetições deve ser maior que zero.".to_owned())?;
 
             if scenario.uses_shared_navigation() {
                 for frame in 0..FRAMES {
-                    let timings =
-                        simulation.update_profiled(&world, config, Vec3::ZERO, DT);
+                    let timings = simulation.update_profiled(&world, config, Vec3::ZERO, DT);
                     movement.push(timings.movement);
                     spatial_grid_build.push(timings.spatial_grid_build);
                     collision_samples.push(timings.collision);
@@ -229,8 +223,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
 
             let instance_count = instances.len();
             let quad_vertex_invocations = instance_count * 6;
-            let instance_data_bytes =
-                instance_count * std::mem::size_of::<ZombieRenderInstance>();
+            let instance_data_bytes = instance_count * std::mem::size_of::<ZombieRenderInstance>();
             let instance_capacity_bytes =
                 instances.capacity() * std::mem::size_of::<ZombieRenderInstance>();
             let entity_bytes = simulation.entity_memory_bytes();
@@ -257,8 +250,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 upload_samples.push(total_started.elapsed());
             }
 
-            let warmup =
-                renderer.render_offscreen(&device, &queue, &target_view, view_projection);
+            let warmup = renderer.render_offscreen(&device, &queue, &target_view, view_projection);
             wait_gpu(&device, warmup)?;
             let mut gpu_frames = Vec::with_capacity(repeats);
             for _ in 0..repeats {
@@ -295,8 +287,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             let collision_median = median_ms(&collision_samples);
             let collision_p95 = percentile_ms(&collision_samples, 95);
             let collision_candidate_pairs_median = median_usize(&collision_candidate_pairs);
-            let collision_overlapping_pairs_median =
-                median_usize(&collision_overlapping_pairs);
+            let collision_overlapping_pairs_median = median_usize(&collision_overlapping_pairs);
             let enqueue_median = median_ms(&enqueue_samples);
             let upload_median = median_ms(&upload_samples);
             let gpu_frame_median = median_ms(&gpu_frames);
@@ -359,8 +350,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 process_ram
             );
             println!("{row}");
-            writeln!(csv, "{row}")
-                .map_err(|e| format!("Erro ao gravar linha: {e}"))?;
+            writeln!(csv, "{row}").map_err(|e| format!("Erro ao gravar linha: {e}"))?;
         }
     }
 

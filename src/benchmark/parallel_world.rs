@@ -100,7 +100,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 efficiency
             );
             println!("{row}");
-            writeln!(csv, "{row}").map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
+            writeln!(csv, "{row}")
+                .map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
         }
 
         // A geração de referência fica fora da medição de reconstrução das malhas.
@@ -120,7 +121,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 let mut totals = MeshTotals::default();
 
                 for repeat in 0..repeats {
-                    let (end_to_end, phase, measured) = rebuild_meshes_parallel(&world, mode, threads);
+                    let (end_to_end, phase, measured) =
+                        rebuild_meshes_parallel(&world, mode, threads);
                     end_to_end_samples.push(end_to_end);
                     phase_samples.push(phase);
                     totals = measured;
@@ -181,12 +183,14 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                     totals.geometry_bytes
                 );
                 println!("{row}");
-                writeln!(csv, "{row}").map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
+                writeln!(csv, "{row}")
+                    .map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
             }
         }
     }
 
-    csv.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
+    csv.flush()
+        .map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
     eprintln!("[benchmark-parallel-world] resultados salvos em benchmark_parallel_world.csv");
     Ok(())
 }
@@ -234,9 +238,7 @@ fn generate_world_parallel(
                         .iter()
                         .skip(worker_index)
                         .step_by(worker_count)
-                        .map(|&coord| {
-                            generate_chunk(config, coord, terrain.mode, terrain.seed())
-                        })
+                        .map(|&coord| generate_chunk(config, coord, terrain.mode, terrain.seed()))
                         .collect::<Vec<Chunk>>()
                 }));
             }

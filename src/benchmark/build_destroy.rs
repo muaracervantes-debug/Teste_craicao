@@ -171,7 +171,7 @@ fn affected_chunks(positions: &[BlockPos], chunk_size: i32) -> Vec<ChunkCoord> {
         .iter()
         .map(|position| position.chunk_coord_with_size(chunk_size))
         .collect();
-    chunks.sort_unstable();
+    chunks.sort_unstable_by_key(|coord| (coord.x, coord.y, coord.z));
     chunks.dedup();
     chunks
 }

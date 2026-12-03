@@ -806,7 +806,7 @@ impl State {
             let spawn_started = Instant::now();
             self.zombies =
                 ZombieSimulation::new(&self.world, self.config, self.camera.target(), zombie_count);
-            self.zombie_instances = Vec::with_capacity(zombie_count * 36 + 36);
+            self.zombie_instances = Vec::with_capacity(zombie_count + 1);
             self.zombies.build_render_instances(&mut self.zombie_instances);
             append_player_instance(&self.world, self.camera.target(), &mut self.zombie_instances);
             self.renderer

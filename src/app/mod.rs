@@ -29,6 +29,7 @@ use crate::{
         ChunkCoord, ChunkStore, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig,
         WorldSettingsSnapshot, generate_chunk, load_world_settings, save_world_settings,
     },
+    zombies::ZombieSimulation,
 };
 
 const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -155,6 +156,8 @@ struct State {
     queue: wgpu::Queue,
     renderer: Renderer,
     world: World,
+    zombies: ZombieSimulation,
+    zombie_vertices: Vec<crate::mesh::Vertex>,
     camera: OrbitCamera,
     input: InputState,
     size: PhysicalSize<u32>,
@@ -319,6 +322,13 @@ impl State {
             camera.center_on_chunk(center, config.chunk_size);
         }
         let stream_center = camera.target_chunk(config.chunk_size);
+        let zombie_count = std::env::var("ZOMBIE_COUNT")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(500)
+            .min(5_000);
+        let zombies = ZombieSimulation::new(&world, config, camera.target(), zombie_count);
+        logging::info(format!("Simulação de zumbis: {zombie_count} entidades; navegação por Flow Field."));
         let generation_started = Instant::now();
         let (world, restored_chunks, invalid_saved_chunks) = load_or_generate_region(
             config,
@@ -391,6 +401,8 @@ impl State {
             queue,
             renderer,
             world,
+            zombies,
+            zombie_vertices: Vec::with_capacity(zombie_count * 36),
             camera,
             input: InputState::default(),
             size,
@@ -565,6 +577,7 @@ impl State {
                 self.pending_chunks.len(),
                 self.streamer.worker_count(),
             ),
+            format!("ZOMBIES {} | PATHFINDING FLOW FIELD | MOVEMENT {:.1} BLOCKS/S", self.zombies.count(), 3.0),
         ];
 
         if self.menu.is_some() {
@@ -718,6 +731,13 @@ impl State {
             .set_chunk_borders(&self.device, config, self.stream_center);
         let borders_time = borders_started.elapsed();
         self.config = config;
+        self.zombies = ZombieSimulation::new(
+            &self.world,
+            self.config,
+            self.camera.target(),
+            self.zombies.count(),
+        );
+        self.zombie_vertices = Vec::with_capacity(self.zombies.count() * 36);
         self.save_world_settings();
 
         if let Some(menu) = self.menu.as_mut() {
@@ -914,6 +934,9 @@ impl State {
         if self.menu.is_none() {
             self.camera.update(&self.input, delta_seconds);
             self.update_chunk_streaming();
+            self.zombies.update(&self.world, self.config, self.camera.target(), delta_seconds);
+            self.zombies.build_vertices(&mut self.zombie_vertices);
+            self.renderer.update_zombies(&self.queue, &self.zombie_vertices);
         }
         self.refresh_system_metrics(now);
         self.frames_since_title += 1;

@@ -458,23 +458,56 @@ fn accumulate_pressure_pair(zombies: &[Zombie], offsets: &mut [Vec2], a: usize, 
 fn resolve_wall_collision(world: &World, position: &mut Vec3) -> bool {
     let y = position.y.floor() as i32;
     let mut touched = false;
-    for z in (position.z - ZOMBIE_RADIUS).floor() as i32..=(position.z + ZOMBIE_RADIUS).floor() as i32 {
-        for x in (position.x - ZOMBIE_RADIUS).floor() as i32..=(position.x + ZOMBIE_RADIUS).floor() as i32 {
-            if world.get_block(BlockPos::new(x, y, z)) != BlockId::Wall { continue; }
-            let qx = position.x.clamp(x as f32, x as f32 + 1.0);
-            let qz = position.z.clamp(z as f32, z as f32 + 1.0);
-            let delta = Vec2::new(position.x - qx, position.z - qz);
-            let d2 = delta.length_squared();
-            if d2 >= ZOMBIE_RADIUS * ZOMBIE_RADIUS { continue; }
-            let (direction, penetration) = if d2 > 1.0e-8 {
-                let d = d2.sqrt(); (delta / d, ZOMBIE_RADIUS - d)
-            } else {
-                let edges = [(position.x - x as f32, -Vec2::X), (x as f32 + 1.0 - position.x, Vec2::X), (position.z - z as f32, -Vec2::Y), (z as f32 + 1.0 - position.z, Vec2::Y)];
-                let (distance, direction) = edges.into_iter().min_by(|a,b| a.0.total_cmp(&b.0)).unwrap();
-                (direction, ZOMBIE_RADIUS + distance)
-            };
-            position.x += direction.x * penetration; position.z += direction.y * penetration; touched = true;
+
+    // Reconsulta após cada projeção para não empurrar o agente para dentro do bloco vizinho.
+    for _ in 0..4 {
+        let mut moved = false;
+        let min_x = (position.x - ZOMBIE_RADIUS).floor() as i32;
+        let max_x = (position.x + ZOMBIE_RADIUS).floor() as i32;
+        let min_z = (position.z - ZOMBIE_RADIUS).floor() as i32;
+        let max_z = (position.z + ZOMBIE_RADIUS).floor() as i32;
+
+        for z in min_z..=max_z {
+            for x in min_x..=max_x {
+                if world.get_block(BlockPos::new(x, y, z)) != BlockId::Wall { continue; }
+                let qx = position.x.clamp(x as f32, x as f32 + 1.0);
+                let qz = position.z.clamp(z as f32, z as f32 + 1.0);
+                let delta = Vec2::new(position.x - qx, position.z - qz);
+                let d2 = delta.length_squared();
+                if d2 >= ZOMBIE_RADIUS * ZOMBIE_RADIUS { continue; }
+
+                let (direction, penetration) = if d2 > 1.0e-8 {
+                    let distance = d2.sqrt();
+                    (delta / distance, ZOMBIE_RADIUS - distance)
+                } else {
+                    let edges = [
+                        (position.x - x as f32, -Vec2::X, BlockPos::new(x - 1, y, z)),
+                        (x as f32 + 1.0 - position.x, Vec2::X, BlockPos::new(x + 1, y, z)),
+                        (position.z - z as f32, -Vec2::Y, BlockPos::new(x, y, z - 1)),
+                        (z as f32 + 1.0 - position.z, Vec2::Y, BlockPos::new(x, y, z + 1)),
+                    ];
+                    let mut selected: Option<(f32, Vec2)> = None;
+                    for (distance, direction, neighbor) in edges {
+                        if world.get_block(neighbor) != BlockId::Wall
+                            && selected.is_none_or(|(best, _)| distance < best)
+                        {
+                            selected = Some((distance, direction));
+                        }
+                    }
+                    let (distance, direction) = selected.unwrap_or_else(|| {
+                        let (distance, direction, _) = edges.into_iter()
+                            .min_by(|left, right| left.0.total_cmp(&right.0)).unwrap();
+                        (distance, direction)
+                    });
+                    (direction, ZOMBIE_RADIUS + distance)
+                };
+                position.x += direction.x * penetration;
+                position.z += direction.y * penetration;
+                moved = true;
+                touched = true;
+            }
         }
+        if !moved { break; }
     }
     touched
 }

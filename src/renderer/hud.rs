@@ -579,12 +579,57 @@ fn draw_menu(
         [1.0, 1.0, 1.0, 1.0],
     );
     let toggle_color = [0.08, 0.12, 0.16, 1.0];
-    push_rect(vertices, toggle.x, toggle.y, 18.0 * scale, scale, screen_width, screen_height, toggle_color);
-    push_rect(vertices, toggle.x, toggle.y + 18.0 * scale - scale, 18.0 * scale, scale, screen_width, screen_height, toggle_color);
-    push_rect(vertices, toggle.x, toggle.y, scale, 18.0 * scale, screen_width, screen_height, toggle_color);
-    push_rect(vertices, toggle.x + 18.0 * scale - scale, toggle.y, scale, 18.0 * scale, screen_width, screen_height, toggle_color);
+    push_rect(
+        vertices,
+        toggle.x,
+        toggle.y,
+        18.0 * scale,
+        scale,
+        screen_width,
+        screen_height,
+        toggle_color,
+    );
+    push_rect(
+        vertices,
+        toggle.x,
+        toggle.y + 18.0 * scale - scale,
+        18.0 * scale,
+        scale,
+        screen_width,
+        screen_height,
+        toggle_color,
+    );
+    push_rect(
+        vertices,
+        toggle.x,
+        toggle.y,
+        scale,
+        18.0 * scale,
+        screen_width,
+        screen_height,
+        toggle_color,
+    );
+    push_rect(
+        vertices,
+        toggle.x + 18.0 * scale - scale,
+        toggle.y,
+        scale,
+        18.0 * scale,
+        screen_width,
+        screen_height,
+        toggle_color,
+    );
     if menu.show_chunk_grid {
-        push_rect(vertices, toggle.x + 4.0 * scale, toggle.y + 4.0 * scale, 10.0 * scale, 10.0 * scale, screen_width, screen_height, [0.10, 0.42, 0.68, 1.0]);
+        push_rect(
+            vertices,
+            toggle.x + 4.0 * scale,
+            toggle.y + 4.0 * scale,
+            10.0 * scale,
+            10.0 * scale,
+            screen_width,
+            screen_height,
+            [0.10, 0.42, 0.68, 1.0],
+        );
     }
     push_text(
         vertices,
@@ -601,7 +646,11 @@ fn draw_menu(
         toggle.x + 205.0 * scale,
         toggle.y + 6.0 * scale,
         scale,
-        if menu.show_chunk_grid { "ATIVADA" } else { "DESATIVADA" },
+        if menu.show_chunk_grid {
+            "ATIVADA"
+        } else {
+            "DESATIVADA"
+        },
         screen_width,
         screen_height,
         [0.02, 0.03, 0.04, 1.0],

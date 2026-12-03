@@ -322,13 +322,6 @@ impl State {
             camera.center_on_chunk(center, config.chunk_size);
         }
         let stream_center = camera.target_chunk(config.chunk_size);
-        let zombie_count = std::env::var("ZOMBIE_COUNT")
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(500)
-            .min(5_000);
-        let zombies = ZombieSimulation::new(&world, config, camera.target(), zombie_count);
-        logging::info(format!("Simulação de zumbis: {zombie_count} entidades; navegação por Flow Field."));
         let generation_started = Instant::now();
         let (world, restored_chunks, invalid_saved_chunks) = load_or_generate_region(
             config,
@@ -337,6 +330,16 @@ impl State {
             terrain_seed,
             &chunk_store,
         );
+
+        let zombie_count = std::env::var("ZOMBIE_COUNT")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(500)
+            .min(5_000);
+        let zombies = ZombieSimulation::new(&world, config, camera.target(), zombie_count);
+        logging::info(format!(
+            "Simulação de zumbis: {zombie_count} entidades; navegação por Flow Field."
+        ));
         let generation_time = generation_started.elapsed();
         let world_chunk_count = world.chunk_count();
         logging::info(format!(

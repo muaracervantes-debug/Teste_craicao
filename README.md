@@ -26,7 +26,7 @@ cargo test --all-targets
 
 ## Simulação de zumbis
 
-A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes consultam o vetor local e avançam sem pathfinding individual; a grade espacial também é usada para resolver sobreposições entre os discos dos zumbis com repulsão suave. A renderização usa instancing: cada zumbi ocupa um registro de 28 bytes em um buffer de instâncias, enquanto o shader gera um quad reutilizado e recorta os pixels fora do círculo. A população inteira e o marcador azul-escuro do jogador são desenhados em uma chamada instanciada, sem gerar 36 vértices na CPU para cada zumbi. Ainda não há Sprite Atlas ou texturas de animação; os discos verdes e azul-escuro são mantidos como teste de desempenho. A quantidade pode ser alterada por `ZOMBIE_COUNT` (limite de 10.000) ou diretamente no menu de pausa.
+A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes consultam o vetor local e avançam sem pathfinding individual. A simulação em execução mantém a repulsão suave como referência até que os benchmarks indiquem um solver melhor. PBD iterativo e pressão local inspirada em SPH estão disponíveis para comparação no benchmark; a grade espacial continua usando 4 blocos como padrão. Blocos Wall recebem projeção círculo–AABB no plano XZ, embora ainda não alterem o Flow Field. A renderização usa instancing: cada zumbi ocupa um registro de 28 bytes em um buffer de instâncias, enquanto o shader gera um quad reutilizado e recorta os pixels fora do círculo. A população inteira e o marcador azul-escuro do jogador são desenhados em uma chamada instanciada, sem gerar 36 vértices na CPU para cada zumbi. Ainda não há Sprite Atlas ou texturas de animação; os discos verdes e azul-escuro são mantidos como teste de desempenho. A quantidade pode ser alterada por `ZOMBIE_COUNT` (limite de 10.000) ou diretamente no menu de pausa.
 
 ```powershell
 $env:ZOMBIE_COUNT = "1000"
@@ -37,11 +37,25 @@ No menu aberto por **Esc**, digite a nova quantidade no campo **QUANTIDADE DE ZU
 
 ### Colisão circular dos zumbis
 
-Os zumbis usam colisão círculo-círculo no plano XZ. A grade espacial seleciona pares candidatos, cada par é processado uma única vez e a repulsão corrige apenas parte da sobreposição por quadro. A resposta é escalada pelo delta time para manter comportamento próximo entre taxas de quadros; o deslocamento corretivo é limitado a 7,2 blocos por segundo (0,12 por quadro a 60 Hz). O benchmark dedicado registra o tempo da grade, da resolução de colisões, a quantidade de pares candidatos e a quantidade de pares sobrepostos.
+Os zumbis são aproximados por círculos no plano XZ. A grade espacial seleciona pares candidatos sem duplicação. O PBD aplica correções posicionais simétricas em várias iterações, enquanto a pressão local adiciona separação gradual entre vizinhos em um raio de suporte de três diâmetros. A atualização de referência continua usando repulsão suave; o benchmark compara os métodos PBD e pressão antes de qualquer troca do solver padrão. Blocos Wall são tratados como AABBs unitários e projetam os agentes para fora quando há interseção. O benchmark registra separadamente o custo da grade e do solver, além de sobreposições residuais e eventos de contato com paredes.
 
 ### Cenários do benchmark de colisão
 
 O comando `cargo run --release -- --benchmark-zombies --repeats 5` executa três distribuições com 100, 1.000 e 10.000 zumbis: `distributed_map` espalha os agentes em uma grade uniforme por toda a região; `shared_destination` coloca a população em um anel e simula todos seguindo o mesmo alvo central; `narrow_passage` concentra os agentes em uma faixa sintética de 0,6 bloco de largura. O teste de passagem estreita mede uma configuração espacial de pressão; não simula paredes nem pathfinding por corredor, pois esses sistemas ainda não fazem parte desta etapa. Para distribuições estáticas, cada amostra recria a mesma posição inicial antes de medir uma resolução de colisão; no cenário de destino compartilhado, a população avança por 30 quadros. O CSV contém o nome do cenário, quantidade de amostras de colisão, pares candidatos/sobrepostos, tempo de reconstrução da grade, tempo da colisão, além das medidas de upload e renderização offscreen. Cada cenário gera uma linha por tamanho de população.
+
+### Comparação de tamanhos da grade espacial
+
+Para descobrir se células menores reduzem candidatos sem tornar a reconstrução da grade cara demais, execute:
+
+```powershell
+cargo run --release -- --benchmark-zombie-grid --repeats 10
+```
+
+O teste compara células de **0,5; 0,84; 1; 2 e 4 blocos** nos três cenários anteriores e nas populações de 100, 1.000 e 10.000 agentes. O resultado é salvo em `benchmark_zombie_grid.csv`. Cada amostra começa com as mesmas posições determinísticas e mede a reconstrução da grade, a resolução de colisões, os pares candidatos, os pares realmente sobrepostos e a memória estimada da simulação.
+
+A busca de vizinhos adapta seu raio ao tamanho da célula: quando a célula é menor que o diâmetro do zumbi, mais anéis de células são consultados. Isso é necessário para não perder colisões entre agentes separados por mais de uma célula. Um teste automatizado compara a quantidade de pares sobrepostos com uma varredura exata de todos os pares para os cinco tamanhos.
+
+Esse benchmark isola a grade e a colisão; não mede movimento, Flow Field, paredes ou renderização. Não altere o tamanho padrão usado pelo jogo com base em uma única execução: compare os CSVs em Release, nas mesmas condições, e escolha considerando tempo, p95, quantidade de candidatos e memória.
 
 ### Benchmark dedicado de zumbis
 
@@ -394,3 +408,10 @@ Cada chunk armazena seus blocos em memória contígua. A geometria é construíd
 A câmera mantém uma região quadrada de chunks carregada ao seu redor. Chunks novos são carregados/gerados por um pool fixo de workers, enquanto chunks fora do raio são descarregados e salvos em disco. A chegada ou saída de um chunk atualiza somente ele e seus vizinhos imediatos para corrigir faces de fronteira. A API lógica `World::set_block` permite alterar blocos programaticamente e é usada pelos benchmarks, mas a janela ainda não possui edição/interação de blocos. Ainda não há LOD ou origem flutuante. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
 
 O GitHub Actions valida formatação, testes, compilação e build Release para Windows x64.
+
+
+## Benchmark de multidões e colisões com paredes
+
+Execute `cargo run --release -- --benchmark-zombie-crowd --repeats 5` para comparar repulsão suave, PBD com 1, 4 e 8 iterações, pressão local inspirada em SPH e combinação híbrida pressão + PBD (três iterações). Os cenários são concentração densa e passagem com parede física de blocos `Wall`, com abertura central. O CSV `benchmark_zombie_crowd.csv` registra tempo mediano/p95 por quadro, custo da grade separado do solver, pares candidatos, sobreposições residuais, vizinhos de pressão, eventos de contato com paredes, iterações e memória estimada. O teste mede colisão por 12 quadros em cada repetição; não mede pathfinding que contorne paredes.
+
+A atualização integrada mantém a repulsão suave como referência até que os resultados justifiquem trocar o solver padrão. PBD aplica correções posicionais simétricas; a pressão local aplica separação gradual dentro de um raio de suporte de três diâmetros. Blocos `Wall` recebem projeção círculo-retângulo no plano XZ. Blocos `Ground` continuam definindo a altura e não bloqueiam o deslocamento horizontal.

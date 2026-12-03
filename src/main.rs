@@ -44,6 +44,8 @@ fn main() {
                 | "--benchmark-memory"
                 | "--benchmark-gpu"
                 | "--benchmark-zombies"
+                | "--benchmark-zombie-grid"
+                | "--benchmark-zombie-crowd"
                 | "--benchmark-all"
         )
     });
@@ -74,6 +76,8 @@ fn main() {
             "--benchmark-memory" => benchmark::run_memory(repeats),
             "--benchmark-gpu" => benchmark::run_gpu(repeats),
             "--benchmark-zombies" => benchmark::run_zombies(repeats),
+            "--benchmark-zombie-grid" => benchmark::run_zombie_grid(repeats),
+            "--benchmark-zombie-crowd" => benchmark::run_zombie_crowd(repeats),
             "--benchmark-all" => benchmark::run_all(repeats),
             _ => unreachable!("Modo de benchmark filtrado anteriormente."),
         };

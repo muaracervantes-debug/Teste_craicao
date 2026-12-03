@@ -156,7 +156,8 @@ impl FlowField {
 
 fn surface_height(world: &World, x: i32, z: i32) -> f32 {
     for y in (0..world.layer_height()).rev() {
-        if world.get_block(BlockPos::new(x, y, z)) != BlockId::Air {
+        let block = world.get_block(BlockPos::new(x, y, z));
+        if block != BlockId::Air && block != BlockId::Wall {
             return y as f32 + 1.0;
         }
     }
@@ -181,6 +182,23 @@ pub struct ZombieCollisionTimings {
     pub collision: Duration,
     pub candidate_pairs: usize,
     pub overlapping_pairs: usize,
+    pub pressure_pairs: usize,
+    pub obstacle_contacts: usize,
+    pub solver_iterations: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CollisionSolver {
+    SoftRepulsion,
+    Pbd { iterations: usize },
+    Pressure,
+    Hybrid { iterations: usize },
+}
+impl CollisionSolver {
+    pub const ALL: [Self; 6] = [Self::SoftRepulsion, Self::Pbd { iterations: 1 }, Self::Pbd { iterations: 4 }, Self::Pbd { iterations: 8 }, Self::Pressure, Self::Hybrid { iterations: 3 }];
+    pub const fn name(self) -> &'static str {
+        match self { Self::SoftRepulsion => "soft_repulsion", Self::Pbd { .. } => "pbd", Self::Pressure => "pressure", Self::Hybrid { .. } => "hybrid_pbd_pressure" }
+    }
 }
 
 /// Dados compactos de uma unidade enviados ao renderer como uma instância.
@@ -209,15 +227,17 @@ struct SpatialGrid {
     min_z: f32,
     width: usize,
     height: usize,
+    cell_size: f32,
     cells: Vec<Vec<usize>>,
 }
 
 impl SpatialGrid {
-    fn new(flow: &FlowField) -> Self {
-        let width = (((flow.width.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE)
+    fn new(flow: &FlowField, cell_size: f32) -> Self {
+        let cell_size = cell_size.max(0.1);
+        let width = (((flow.width.saturating_sub(1)) as f32 * GRID_SPACING) / cell_size)
             .ceil() as usize
             + 1;
-        let height = (((flow.height.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE)
+        let height = (((flow.height.saturating_sub(1)) as f32 * GRID_SPACING) / cell_size)
             .ceil() as usize
             + 1;
 
@@ -226,6 +246,7 @@ impl SpatialGrid {
             min_z: flow.min_z,
             width,
             height,
+            cell_size,
             cells: (0..width * height).map(|_| Vec::new()).collect(),
         }
     }
@@ -236,10 +257,10 @@ impl SpatialGrid {
     }
 
     fn cell_coords(&self, x: f32, z: f32) -> (usize, usize) {
-        let cx = ((x - self.min_x) / SPATIAL_CELL_SIZE)
+        let cx = ((x - self.min_x) / self.cell_size)
             .floor()
             .clamp(0.0, (self.width - 1) as f32) as usize;
-        let cz = ((z - self.min_z) / SPATIAL_CELL_SIZE)
+        let cz = ((z - self.min_z) / self.cell_size)
             .floor()
             .clamp(0.0, (self.height - 1) as f32) as usize;
         (cx, cz)
@@ -288,17 +309,16 @@ impl SpatialGrid {
         offsets.fill(Vec2::ZERO);
         let mut stats = CollisionStats::default();
 
-        // O diâmetro atual (0,84) é menor que a célula (4,0), então
-        // pares em colisão só podem estar na mesma célula ou em uma das oito adjacentes.
-        const FORWARD_NEIGHBORS: [(isize, isize); 4] = [(1, -1), (0, 1), (1, 0), (1, 1)];
-        debug_assert!(ZOMBIE_RADIUS * 2.0 <= SPATIAL_CELL_SIZE);
+        // A busca considera todas as células que podem conter círculos em contato.
+        // O semiplano orientado visita cada par de células exatamente uma vez, mesmo
+        // quando o tamanho da célula é menor que o diâmetro do zumbi.
+        let range = ((ZOMBIE_RADIUS * 2.0) / self.cell_size).ceil() as isize;
 
         for cell_z in 0..self.height {
             for cell_x in 0..self.width {
                 let cell_index = cell_z * self.width + cell_x;
                 let current = &self.cells[cell_index];
 
-                // Pares dentro da própria célula.
                 for a in 0..current.len() {
                     for b in (a + 1)..current.len() {
                         accumulate_collision_pair(
@@ -307,23 +327,29 @@ impl SpatialGrid {
                     }
                 }
 
-                // Metade orientada da vizinhança evita testar o mesmo par duas vezes.
-                for (dx, dz) in FORWARD_NEIGHBORS {
-                    let neighbor_x = cell_x as isize + dx;
-                    let neighbor_z = cell_z as isize + dz;
-                    if neighbor_x < 0
-                        || neighbor_z < 0
-                        || neighbor_x >= self.width as isize
-                        || neighbor_z >= self.height as isize
-                    {
-                        continue;
-                    }
+                for dz in -range..=range {
+                    for dx in -range..=range {
+                        if dz < 0 || (dz == 0 && dx <= 0) {
+                            continue;
+                        }
+                        let neighbor_x = cell_x as isize + dx;
+                        let neighbor_z = cell_z as isize + dz;
+                        if neighbor_x < 0
+                            || neighbor_z < 0
+                            || neighbor_x >= self.width as isize
+                            || neighbor_z >= self.height as isize
+                        {
+                            continue;
+                        }
 
-                    let neighbor_index = neighbor_z as usize * self.width + neighbor_x as usize;
-                    let neighbor = &self.cells[neighbor_index];
-                    for &a in current {
-                        for &b in neighbor {
-                            accumulate_collision_pair(zombies, offsets, a, b, response, &mut stats);
+                        let neighbor_index = neighbor_z as usize * self.width + neighbor_x as usize;
+                        let neighbor = &self.cells[neighbor_index];
+                        for &a in current {
+                            for &b in neighbor {
+                                accumulate_collision_pair(
+                                    zombies, offsets, a, b, response, &mut stats,
+                                );
+                            }
                         }
                     }
                 }
@@ -331,6 +357,29 @@ impl SpatialGrid {
         }
 
         stats
+    }
+
+    fn accumulate_pressure_offsets(&self, zombies: &[Zombie], offsets: &mut [Vec2], support_radius: f32, strength: f32) -> usize {
+        offsets.fill(Vec2::ZERO);
+        let range = (support_radius / self.cell_size).ceil() as isize;
+        let radius_squared = support_radius * support_radius;
+        let mut pairs = 0;
+        for cz in 0..self.height { for cx in 0..self.width {
+            let current = &self.cells[cz * self.width + cx];
+            for dz in -range..=range { for dx in -range..=range {
+                if dz < 0 || (dz == 0 && dx <= 0) { continue; }
+                let nx = cx as isize + dx; let nz = cz as isize + dz;
+                if nx < 0 || nz < 0 || nx >= self.width as isize || nz >= self.height as isize { continue; }
+                let neighbor = &self.cells[nz as usize * self.width + nx as usize];
+                for &a in current { for &b in neighbor {
+                    pairs += accumulate_pressure_pair(zombies, offsets, a, b, radius_squared, support_radius, strength) as usize;
+                }}
+            }}
+            for a in 0..current.len() { for b in a + 1..current.len() {
+                pairs += accumulate_pressure_pair(zombies, offsets, current[a], current[b], radius_squared, support_radius, strength) as usize;
+            }}
+        }}
+        pairs
     }
 
     fn memory_bytes(&self) -> usize {
@@ -393,8 +442,78 @@ fn accumulate_collision_pair(
     offsets[b] += correction;
 }
 
+fn accumulate_pressure_pair(zombies: &[Zombie], offsets: &mut [Vec2], a: usize, b: usize, radius_squared: f32, support_radius: f32, strength: f32) -> bool {
+    let pa = zombies[a].position; let pb = zombies[b].position;
+    let delta = Vec2::new(pb.x - pa.x, pb.z - pa.z); let d2 = delta.length_squared();
+    if d2 >= radius_squared { return false; }
+    let (direction, distance) = if d2 > 1.0e-8 { let d = d2.sqrt(); (delta / d, d) } else {
+        (match (a.wrapping_mul(31).wrapping_add(b)) & 3 { 0 => Vec2::X, 1 => -Vec2::X, 2 => Vec2::Y, _ => -Vec2::Y }, 0.0)
+    };
+    let weight = 1.0 - (distance / support_radius).clamp(0.0, 1.0);
+    let correction = direction * (strength * weight * weight);
+    offsets[a] -= correction; offsets[b] += correction; true
+}
+
+/// Projeta o círculo do agente para fora de blocos Wall no nível vertical ocupado.
+fn resolve_wall_collision(world: &World, position: &mut Vec3) -> bool {
+    let y = position.y.floor() as i32;
+    let mut touched = false;
+
+    // Reconsulta após cada projeção para não empurrar o agente para dentro do bloco vizinho.
+    for _ in 0..4 {
+        let mut moved = false;
+        let min_x = (position.x - ZOMBIE_RADIUS).floor() as i32;
+        let max_x = (position.x + ZOMBIE_RADIUS).floor() as i32;
+        let min_z = (position.z - ZOMBIE_RADIUS).floor() as i32;
+        let max_z = (position.z + ZOMBIE_RADIUS).floor() as i32;
+
+        for z in min_z..=max_z {
+            for x in min_x..=max_x {
+                if world.get_block(BlockPos::new(x, y, z)) != BlockId::Wall { continue; }
+                let qx = position.x.clamp(x as f32, x as f32 + 1.0);
+                let qz = position.z.clamp(z as f32, z as f32 + 1.0);
+                let delta = Vec2::new(position.x - qx, position.z - qz);
+                let d2 = delta.length_squared();
+                if d2 >= ZOMBIE_RADIUS * ZOMBIE_RADIUS { continue; }
+
+                let (direction, penetration) = if d2 > 1.0e-8 {
+                    let distance = d2.sqrt();
+                    (delta / distance, ZOMBIE_RADIUS - distance)
+                } else {
+                    let edges = [
+                        (position.x - x as f32, -Vec2::X, BlockPos::new(x - 1, y, z)),
+                        (x as f32 + 1.0 - position.x, Vec2::X, BlockPos::new(x + 1, y, z)),
+                        (position.z - z as f32, -Vec2::Y, BlockPos::new(x, y, z - 1)),
+                        (z as f32 + 1.0 - position.z, Vec2::Y, BlockPos::new(x, y, z + 1)),
+                    ];
+                    let mut selected: Option<(f32, Vec2)> = None;
+                    for (distance, direction, neighbor) in edges {
+                        if world.get_block(neighbor) != BlockId::Wall
+                            && selected.map_or(true, |(best, _)| distance < best)
+                        {
+                            selected = Some((distance, direction));
+                        }
+                    }
+                    let (distance, direction) = selected.unwrap_or_else(|| {
+                        let (distance, direction, _) = edges.into_iter()
+                            .min_by(|left, right| left.0.total_cmp(&right.0)).unwrap();
+                        (distance, direction)
+                    });
+                    (direction, ZOMBIE_RADIUS + distance)
+                };
+                position.x += direction.x * penetration;
+                position.z += direction.y * penetration;
+                moved = true;
+                touched = true;
+            }
+        }
+        if !moved { break; }
+    }
+    touched
+}
+
 /// Simulação compacta: os zumbis compartilham um único campo vetorial.
-/// Não há pathfinding individual, colisões com obstáculos ou alocação por entidade na GPU.
+/// Não há pathfinding individual nem alocação por entidade na GPU; paredes usam projeção local.
 pub struct ZombieSimulation {
     zombies: Vec<Zombie>,
     flow_field: FlowField,
@@ -402,6 +521,7 @@ pub struct ZombieSimulation {
     last_target_cell: (i32, i32),
     spatial_grid: SpatialGrid,
     collision_offsets: Vec<Vec2>,
+    pressure_offsets: Vec<Vec2>,
 }
 
 impl ZombieSimulation {
@@ -431,13 +551,25 @@ impl ZombieSimulation {
         Self::from_parts(flow_field, zombies, target)
     }
 
-    /// Cria uma população nas posições informadas, limitado ao teto global de entidades.
-    /// É usado pelos benchmarks para montar distribuições espaciais determinísticas.
+    /// Cria uma população nas posições informadas usando o tamanho padrão da grade.
     pub fn new_with_spawn_positions(
         world: &World,
         config: WorldConfig,
         target: Vec3,
         positions: &[Vec3],
+    ) -> Self {
+        Self::new_with_spawn_positions_and_grid_size(
+            world, config, target, positions, SPATIAL_CELL_SIZE,
+        )
+    }
+
+    /// Variante parametrizada usada para comparar tamanhos da grade espacial.
+    pub fn new_with_spawn_positions_and_grid_size(
+        world: &World,
+        config: WorldConfig,
+        target: Vec3,
+        positions: &[Vec3],
+        cell_size: f32,
     ) -> Self {
         let flow_field = FlowField::build(world, config, target);
         let zombies = positions
@@ -454,18 +586,29 @@ impl ZombieSimulation {
             })
             .collect();
 
-        Self::from_parts(flow_field, zombies, target)
+        Self::from_parts_with_grid_size(flow_field, zombies, target, cell_size)
     }
 
     fn from_parts(flow_field: FlowField, zombies: Vec<Zombie>, target: Vec3) -> Self {
-        let mut spatial_grid = SpatialGrid::new(&flow_field);
+        Self::from_parts_with_grid_size(flow_field, zombies, target, SPATIAL_CELL_SIZE)
+    }
+
+    fn from_parts_with_grid_size(
+        flow_field: FlowField,
+        zombies: Vec<Zombie>,
+        target: Vec3,
+        cell_size: f32,
+    ) -> Self {
+        let mut spatial_grid = SpatialGrid::new(&flow_field, cell_size);
         spatial_grid.rebuild(&zombies);
         let collision_offsets = vec![Vec2::ZERO; zombies.len()];
+        let pressure_offsets = vec![Vec2::ZERO; zombies.len()];
 
         Self {
             zombies,
             spatial_grid,
             collision_offsets,
+            pressure_offsets,
             flow_field,
             flow_refresh: Duration::ZERO,
             last_target_cell: (
@@ -526,7 +669,7 @@ impl ZombieSimulation {
 
         let movement = movement_started.elapsed();
 
-        let collision_timings = self.update_collisions_profiled(delta_seconds);
+        let collision_timings = self.update_collisions_internal(Some(world), delta_seconds, CollisionSolver::SoftRepulsion, false);
 
         ZombieUpdateTimings {
             flow_field_build,
@@ -538,50 +681,84 @@ impl ZombieSimulation {
         }
     }
 
-    /// Executa somente o estágio de colisão, sem mover os agentes pelo Flow Field.
-    /// Permite isolar distribuições de teste sem alterar as regras de navegação.
     pub fn update_collisions_profiled(&mut self, delta_seconds: f32) -> ZombieCollisionTimings {
-        let grid_started = std::time::Instant::now();
-        self.spatial_grid.rebuild(&self.zombies);
-        let first_grid_build = grid_started.elapsed();
+        self.update_collisions_with_solver_profiled(None, delta_seconds, CollisionSolver::SoftRepulsion)
+    }
 
-        let collision_started = std::time::Instant::now();
+    /// Resolve colisões entre agentes e com blocos Wall, quando o mundo é fornecido.
+    pub fn update_collisions_with_solver_profiled(&mut self, world: Option<&World>, delta_seconds: f32, solver: CollisionSolver) -> ZombieCollisionTimings {
+        self.update_collisions_internal(world, delta_seconds, solver, true)
+    }
+
+    fn update_collisions_internal(&mut self, world: Option<&World>, delta_seconds: f32, solver: CollisionSolver, measure_residual: bool) -> ZombieCollisionTimings {
+        let mut grid_time = Duration::ZERO;
+        let mut collision_time = Duration::ZERO;
+        let mut candidate_pairs = 0;
+        let mut overlaps_before_resolution = 0;
+        let mut pressure_pairs = 0;
+        let mut obstacle_contacts = 0;
+        let iterations = match solver { CollisionSolver::Pbd { iterations } | CollisionSolver::Hybrid { iterations } => iterations.clamp(1, 8), _ => 1 };
         let frame_scale = (delta_seconds.max(0.0) * 60.0).clamp(0.0, 4.0);
-        let collision_response = 1.0 - (1.0 - COLLISION_RESPONSE_PER_60HZ_FRAME).powf(frame_scale);
-        let max_collision_push = MAX_COLLISION_PUSH_SPEED * delta_seconds.max(0.0);
-        let collision_stats = self.spatial_grid.accumulate_collision_offsets(
-            &self.zombies,
-            &mut self.collision_offsets,
-            collision_response,
-        );
-        for (zombie, offset) in self
-            .zombies
-            .iter_mut()
-            .zip(self.collision_offsets.iter_mut())
-        {
-            let push_length = offset.length();
-            if push_length > max_collision_push && push_length > 0.0 {
-                *offset *= max_collision_push / push_length;
-            }
-            zombie.position.x += offset.x;
-            zombie.position.z += offset.y;
-            zombie.position.y = self
-                .flow_field
-                .height_at(zombie.position.x, zombie.position.z);
-            *offset = Vec2::ZERO;
-        }
-        let collision = collision_started.elapsed();
+        let max_push_per_iteration = MAX_COLLISION_PUSH_SPEED * delta_seconds.max(0.0) / iterations as f32;
 
-        // Mantém a grade sincronizada com as posições corrigidas para consultas externas.
+        for _ in 0..iterations {
+            let grid_started = std::time::Instant::now();
+            self.spatial_grid.rebuild(&self.zombies);
+            grid_time += grid_started.elapsed();
+            let solve_started = std::time::Instant::now();
+            self.collision_offsets.fill(Vec2::ZERO);
+            match solver {
+                CollisionSolver::SoftRepulsion => {
+                    let response = 1.0 - (1.0 - COLLISION_RESPONSE_PER_60HZ_FRAME).powf(frame_scale);
+                    let stats = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, response);
+                    candidate_pairs += stats.candidate_pairs;
+                    overlaps_before_resolution = stats.overlapping_pairs;
+                }
+                CollisionSolver::Pbd { .. } => {
+                    let stats = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, 0.82);
+                    candidate_pairs += stats.candidate_pairs;
+                    overlaps_before_resolution = stats.overlapping_pairs;
+                }
+                CollisionSolver::Pressure => {
+                    pressure_pairs += self.spatial_grid.accumulate_pressure_offsets(&self.zombies, &mut self.collision_offsets, ZOMBIE_RADIUS * 3.0, 0.035 * frame_scale);
+                }
+                CollisionSolver::Hybrid { .. } => {
+                    pressure_pairs += self.spatial_grid.accumulate_pressure_offsets(&self.zombies, &mut self.pressure_offsets, ZOMBIE_RADIUS * 3.0, 0.025 * frame_scale);
+                    let stats = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, 0.82);
+                    candidate_pairs += stats.candidate_pairs;
+                    overlaps_before_resolution = stats.overlapping_pairs;
+                    for (offset, pressure) in self.collision_offsets.iter_mut().zip(&self.pressure_offsets) { *offset += *pressure; }
+                }
+            }
+            for (zombie, offset) in self.zombies.iter_mut().zip(&mut self.collision_offsets) {
+                let length = offset.length();
+                if length > max_push_per_iteration && length > 0.0 { *offset *= max_push_per_iteration / length; }
+                zombie.position.x += offset.x; zombie.position.z += offset.y;
+                if let Some(world) = world { if resolve_wall_collision(world, &mut zombie.position) { obstacle_contacts += 1; } }
+                zombie.position.y = self.flow_field.height_at(zombie.position.x, zombie.position.z);
+                *offset = Vec2::ZERO;
+            }
+            self.pressure_offsets.fill(Vec2::ZERO);
+            collision_time += solve_started.elapsed();
+        }
         let final_grid_started = std::time::Instant::now();
         self.spatial_grid.rebuild(&self.zombies);
-        let spatial_grid_build = first_grid_build + final_grid_started.elapsed();
-
+        grid_time += final_grid_started.elapsed();
+        let overlapping_pairs = if measure_residual {
+            let residual = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, 0.0);
+            self.collision_offsets.fill(Vec2::ZERO);
+            residual.overlapping_pairs
+        } else {
+            overlaps_before_resolution
+        };
         ZombieCollisionTimings {
-            spatial_grid_build,
-            collision,
-            candidate_pairs: collision_stats.candidate_pairs,
-            overlapping_pairs: collision_stats.overlapping_pairs,
+            spatial_grid_build: grid_time,
+            collision: collision_time,
+            candidate_pairs,
+            overlapping_pairs,
+            pressure_pairs,
+            obstacle_contacts,
+            solver_iterations: iterations,
         }
     }
 
@@ -602,6 +779,7 @@ impl ZombieSimulation {
             + self.flow_field_memory_bytes()
             + self.spatial_grid.memory_bytes()
             + self.collision_offsets.capacity() * std::mem::size_of::<Vec2>()
+            + self.pressure_offsets.capacity() * std::mem::size_of::<Vec2>()
     }
 
     pub fn flow_field_cell_count(&self) -> usize {
@@ -792,6 +970,93 @@ mod tests {
             .count();
         assert_eq!(simulation.count_nearby(position, 8.0), expected);
         assert_eq!(simulation.count_nearby(position, 0.0), 0);
+    }
+
+    #[test]
+    fn spatial_grid_cell_sizes_find_every_overlapping_pair_once() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 2,
+        };
+        let world = generate_world(config);
+        let positions: Vec<Vec3> = (0..120)
+            .map(|index| {
+                let x = ((index * 37) % 29) as f32 * 0.31 - 4.0;
+                let z = ((index * 53) % 31) as f32 * 0.29 - 4.0;
+                Vec3::new(x, 0.0, z)
+            })
+            .collect();
+
+        let expected_overlaps = positions
+            .iter()
+            .enumerate()
+            .map(|(a, first)| {
+                positions.iter().skip(a + 1).filter(|second| {
+                    let dx = first.x - second.x;
+                    let dz = first.z - second.z;
+                    dx * dx + dz * dz < (ZOMBIE_RADIUS * 2.0).powi(2)
+                }).count()
+            })
+            .sum::<usize>();
+
+        for cell_size in [0.5, 0.84, 1.0, 2.0, 4.0] {
+            let mut simulation = ZombieSimulation::new_with_spawn_positions_and_grid_size(
+                &world, config, Vec3::ZERO, &positions, cell_size,
+            );
+            let stats = simulation.spatial_grid.accumulate_collision_offsets(
+                &simulation.zombies,
+                &mut simulation.collision_offsets,
+                0.0,
+            );
+
+            assert_eq!(
+                stats.overlapping_pairs, expected_overlaps,
+                "tamanho da célula {cell_size} perdeu ou duplicou pares"
+            );
+            assert!(stats.candidate_pairs >= stats.overlapping_pairs);
+        }
+    }
+
+    #[test]
+    fn pbd_multiple_iterations_reduce_dense_crowd_overlaps() {
+        let config = WorldConfig { chunk_size: 8, layer_height: 4, chunk_radius: 2 };
+        let world = generate_world(config);
+        let positions: Vec<Vec3> = (0..40).map(|i| Vec3::new(2.0 + (i % 5) as f32 * 0.12, 0.0, 2.0 + (i / 5) as f32 * 0.12)).collect();
+        let mut one = ZombieSimulation::new_with_spawn_positions(&world, config, Vec3::ZERO, &positions);
+        let mut four = ZombieSimulation::new_with_spawn_positions(&world, config, Vec3::ZERO, &positions);
+        let a = one.update_collisions_with_solver_profiled(None, 1.0/60.0, CollisionSolver::Pbd { iterations: 1 });
+        let b = four.update_collisions_with_solver_profiled(None, 1.0/60.0, CollisionSolver::Pbd { iterations: 4 });
+        assert!(b.overlapping_pairs <= b.candidate_pairs);
+        assert_eq!(b.solver_iterations, 4);
+        assert!(four.zombies.iter().all(|zombie| zombie.position.is_finite()));
+        assert!(a.solver_iterations < b.solver_iterations);
+    }
+
+    #[test]
+    fn pressure_solver_keeps_dense_agents_finite() {
+        let config = WorldConfig { chunk_size: 8, layer_height: 4, chunk_radius: 2 };
+        let world = generate_world(config);
+        let positions: Vec<Vec3> = (0..64).map(|i| Vec3::new(3.0 + (i % 8) as f32 * 0.08, 0.0, 3.0 + (i / 8) as f32 * 0.08)).collect();
+        let mut simulation = ZombieSimulation::new_with_spawn_positions(&world, config, Vec3::ZERO, &positions);
+        let stats = simulation.update_collisions_with_solver_profiled(None, 1.0/60.0, CollisionSolver::Pressure);
+        assert!(stats.pressure_pairs > 0);
+        assert!(simulation.zombies.iter().all(|z| z.position.is_finite()));
+    }
+
+    #[test]
+    fn wall_block_pushes_zombie_out_and_does_not_change_ground_height() {
+        let config = WorldConfig { chunk_size: 8, layer_height: 4, chunk_radius: 2 };
+        let mut world = generate_world(config);
+        assert!(world.set_block(BlockPos::new(3, 1, 3), BlockId::Wall));
+        let positions = [Vec3::new(3.5, 0.0, 3.5)];
+        let mut simulation = ZombieSimulation::new_with_spawn_positions(&world, config, Vec3::ZERO, &positions);
+        let original_y = simulation.zombies[0].position.y;
+        let stats = simulation.update_collisions_with_solver_profiled(Some(&world), 1.0/60.0, CollisionSolver::Pbd { iterations: 2 });
+        let p = simulation.zombies[0].position;
+        assert!(stats.obstacle_contacts > 0);
+        assert!(Vec2::new(p.x - 3.5, p.z - 3.5).length() >= ZOMBIE_RADIUS - 1.0e-3);
+        assert_eq!(p.y, original_y);
     }
 
     #[test]

@@ -2,6 +2,7 @@ mod gpu;
 mod memory;
 mod multi_update;
 mod parallel;
+mod parallel_world;
 mod updates;
 
 use std::{
@@ -512,6 +513,11 @@ pub fn run_parallel(repeats: usize) -> Result<(), String> {
     parallel::run(repeats, terrain)
 }
 
+pub fn run_parallel_world(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    parallel_world::run(repeats, terrain)
+}
+
 pub fn run_gpu(repeats: usize) -> Result<(), String> {
     let terrain = BenchmarkTerrain::from_env()?;
     gpu::run(repeats, terrain)
@@ -534,6 +540,7 @@ pub fn run_all(repeats: usize) -> Result<(), String> {
     updates::run_boundary_update(repeats, terrain)?;
     multi_update::run(repeats, terrain)?;
     parallel::run(repeats, terrain)?;
+    parallel_world::run(repeats, terrain)?;
     memory::run(repeats, terrain)?;
     gpu::run(repeats, terrain)
 }

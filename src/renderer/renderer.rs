@@ -69,6 +69,9 @@ pub struct Renderer {
     triangle_count: usize,
     gpu_memory_bytes: usize,
     hud: HudOverlay,
+    zombie_buffer: wgpu::Buffer,
+    zombie_vertex_count: u32,
+    zombie_buffer_bytes: usize,
 }
 
 impl Renderer {
@@ -191,6 +194,14 @@ impl Renderer {
             cache: None,
         });
 
+        let zombie_buffer_bytes = 5_000 * 12 * 3 * size_of::<Vertex>();
+        let zombie_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("zombie-discs-instance-batch"),
+            size: zombie_buffer_bytes as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         Self {
             pipeline,
             border_pipeline,
@@ -204,6 +215,9 @@ impl Renderer {
             triangle_count: 0,
             gpu_memory_bytes: 0,
             hud: HudOverlay::new(device, surface_format),
+            zombie_buffer,
+            zombie_vertex_count: 0,
+            zombie_buffer_bytes,
         }
     }
 
@@ -253,6 +267,20 @@ impl Renderer {
                 index_bytes,
             },
         );
+    }
+
+    /// Atualiza a geometria consolidada dos discos. Todos os zumbis usam um único buffer e draw call.
+    pub fn update_zombies(&mut self, queue: &wgpu::Queue, vertices: &[Vertex]) {
+        const MAX_VERTICES: usize = 5_000 * 12 * 3;
+        let count = vertices.len().min(MAX_VERTICES);
+        if count > 0 {
+            queue.write_buffer(
+                &self.zombie_buffer,
+                0,
+                bytemuck::cast_slice(&vertices[..count]),
+            );
+        }
+        self.zombie_vertex_count = count as u32;
     }
 
     /// Remove os buffers de um chunk e atualiza as estimativas de GPU.
@@ -319,7 +347,7 @@ impl Renderer {
     /// Estimativa dos buffers de geometria do terreno e das bordas enviados à GPU.
     /// Não inclui alocação interna, alinhamento ou recursos auxiliares do driver.
     pub fn gpu_memory_bytes(&self) -> usize {
-        self.gpu_memory_bytes + self.border_memory_bytes
+        self.gpu_memory_bytes + self.border_memory_bytes + self.zombie_buffer_bytes
     }
 
     /// Renderiza apenas o terreno em uma textura offscreen. Usado pelo benchmark
@@ -441,6 +469,13 @@ impl Renderer {
                 render_pass
                     .set_index_buffer(chunk.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
+            }
+
+            if self.zombie_vertex_count > 0 {
+                render_pass.set_pipeline(&self.pipeline);
+                render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                render_pass.set_vertex_buffer(0, self.zombie_buffer.slice(..));
+                render_pass.draw(0..self.zombie_vertex_count, 0..1);
             }
 
             if let Some(border_buffer) = &self.border_buffer {

@@ -1,5 +1,6 @@
 mod gpu;
 mod memory;
+mod multi_update;
 mod parallel;
 mod updates;
 
@@ -501,6 +502,11 @@ pub fn run_boundary_update(repeats: usize) -> Result<(), String> {
     updates::run_boundary_update(repeats, terrain)
 }
 
+pub fn run_multi_chunk_update(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    multi_update::run(repeats, terrain)
+}
+
 pub fn run_parallel(repeats: usize) -> Result<(), String> {
     let terrain = BenchmarkTerrain::from_env()?;
     parallel::run(repeats, terrain)
@@ -526,6 +532,7 @@ pub fn run_all(repeats: usize) -> Result<(), String> {
     run_with_terrain(repeats, terrain)?;
     updates::run_partial_update(repeats, terrain)?;
     updates::run_boundary_update(repeats, terrain)?;
+    multi_update::run(repeats, terrain)?;
     parallel::run(repeats, terrain)?;
     memory::run(repeats, terrain)?;
     gpu::run(repeats, terrain)

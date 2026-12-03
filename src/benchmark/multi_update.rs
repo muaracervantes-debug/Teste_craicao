@@ -41,7 +41,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         })?;
         let shape = terrain.world_shape(config)?;
         let mut world = terrain.generate_world(config)?;
-        let edits = select_edits(&world, config.chunk_size)?;
+        let edits = select_edits(&world, config.chunk_size);
 
         if edits.len() != EDITED_CHUNKS_PER_BATCH {
             return Err(format!(
@@ -143,7 +143,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
     Ok(())
 }
 
-fn select_edits(world: &World, chunk_size: i32) -> Result<Vec<ChunkEdit>, String> {
+fn select_edits(world: &World, chunk_size: i32) -> Vec<ChunkEdit> {
     let mut coords: Vec<ChunkCoord> = world
         .chunks()
         .map(|chunk| chunk.coord())
@@ -168,7 +168,7 @@ fn select_edits(world: &World, chunk_size: i32) -> Result<Vec<ChunkEdit>, String
         }
     }
 
-    Ok(selected)
+    selected
 }
 
 fn find_interior_ground_block(

@@ -669,7 +669,7 @@ impl ZombieSimulation {
 
         let movement = movement_started.elapsed();
 
-        let collision_timings = self.update_collisions_internal(Some(world), delta_seconds, CollisionSolver::Hybrid { iterations: 3 }, false);
+        let collision_timings = self.update_collisions_internal(Some(world), delta_seconds, CollisionSolver::SoftRepulsion, false);
 
         ZombieUpdateTimings {
             flow_field_build,

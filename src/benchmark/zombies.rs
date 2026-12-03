@@ -53,7 +53,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
     let file = File::create("benchmark_zombies.csv")
         .map_err(|e| format!("Não foi possível criar benchmark_zombies.csv: {e}"))?;
     let mut csv = BufWriter::new(file);
-    let header = "zombie_count,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,total_chunks,world_generation_ms,repeats,measured_frames,flow_field_cells,simulation_memory_bytes,entity_memory_bytes,flow_field_memory_bytes,instance_count,quad_vertex_invocations,instance_data_bytes,instance_capacity_bytes,spawn_median_ms,flow_field_rebuild_count,flow_field_rebuild_median_ms,flow_field_rebuild_p95_ms,movement_median_ms,movement_p95_ms,movement_max_ms,movement_ns_per_zombie,instance_build_median_ms,instance_build_p95_ms,instance_build_max_ms,gpu_adapter,gpu_backend,gpu_buffer_initialization_ms,gpu_upload_enqueue_median_ms,gpu_upload_submit_wait_median_ms,gpu_buffer_capacity_bytes,gpu_frame_median_ms,gpu_frame_p95_ms,equivalent_gpu_fps,process_ram_checkpoint_bytes";
+    let header = "zombie_count,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,total_chunks,world_generation_ms,repeats,measured_frames,flow_field_cells,simulation_memory_bytes,entity_memory_bytes,flow_field_memory_bytes,instance_count,quad_vertex_invocations,instance_data_bytes,instance_capacity_bytes,spawn_median_ms,flow_field_rebuild_count,flow_field_rebuild_median_ms,flow_field_rebuild_p95_ms,movement_median_ms,movement_p95_ms,movement_max_ms,movement_ns_per_zombie,instance_build_median_ms,instance_build_p95_ms,instance_build_max_ms,spatial_grid_build_median_ms,collision_median_ms,collision_p95_ms,collision_candidate_pairs_median,collision_overlapping_pairs_median,gpu_adapter,gpu_backend,gpu_buffer_initialization_ms,gpu_upload_enqueue_median_ms,gpu_upload_submit_wait_median_ms,gpu_buffer_capacity_bytes,gpu_frame_median_ms,gpu_frame_p95_ms,equivalent_gpu_fps,process_ram_checkpoint_bytes";
     writeln!(csv, "{header}").map_err(|e| format!("Erro ao escrever cabeçalho: {e}"))?;
 
     let mut system = System::new();
@@ -75,10 +75,18 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         let mut movement = Vec::with_capacity(FRAMES);
         let mut flow_build = Vec::new();
         let mut instance_build = Vec::with_capacity(FRAMES);
+        let mut spatial_grid_build = Vec::with_capacity(FRAMES);
+        let mut collision_samples = Vec::with_capacity(FRAMES);
+        let mut collision_candidate_pairs = Vec::with_capacity(FRAMES);
+        let mut collision_overlapping_pairs = Vec::with_capacity(FRAMES);
         let mut instances = Vec::with_capacity(count);
         for frame in 0..FRAMES {
             let timings = simulation.update_profiled(&world, config, Vec3::ZERO, DT);
             movement.push(timings.movement);
+            spatial_grid_build.push(timings.spatial_grid_build);
+            collision_samples.push(timings.collision);
+            collision_candidate_pairs.push(timings.collision_candidate_pairs);
+            collision_overlapping_pairs.push(timings.collision_overlapping_pairs);
             if !timings.flow_field_build.is_zero() {
                 flow_build.push(timings.flow_field_build);
             }
@@ -156,6 +164,11 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         let instance_build_median = median_ms(&instance_build);
         let instance_build_p95 = percentile_ms(&instance_build, 95);
         let instance_build_max = max_ms(&instance_build);
+        let spatial_grid_build_median = median_ms(&spatial_grid_build);
+        let collision_median = median_ms(&collision_samples);
+        let collision_p95 = percentile_ms(&collision_samples, 95);
+        let collision_candidate_pairs_median = median_usize(&collision_candidate_pairs);
+        let collision_overlapping_pairs_median = median_usize(&collision_overlapping_pairs);
         let enqueue_median = median_ms(&enqueue_samples);
         let upload_median = median_ms(&upload_samples);
         let gpu_frame_median = median_ms(&gpu_frames);
@@ -167,7 +180,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         };
 
         let row = format!(
-            "{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.2},{}",
+            "{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.1},{:.1},{},{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.2},{}",
             count,
             terrain.mode_name(),
             terrain.seed(),
@@ -197,6 +210,11 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             instance_build_median,
             instance_build_p95,
             instance_build_max,
+            spatial_grid_build_median,
+            collision_median,
+            collision_p95,
+            collision_candidate_pairs_median,
+            collision_overlapping_pairs_median,
             csv_escape(&adapter_info.name),
             format!("{:?}", adapter_info.backend),
             buffer_initialization_ms,
@@ -295,6 +313,20 @@ fn median_ms(samples: &[Duration]) -> f64 {
     } else {
         v[m]
     })
+}
+
+fn median_usize(samples: &[usize]) -> f64 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let mut values = samples.to_vec();
+    values.sort_unstable();
+    let middle = values.len() / 2;
+    if values.len() % 2 == 0 {
+        (values[middle - 1] as f64 + values[middle] as f64) / 2.0
+    } else {
+        values[middle] as f64
+    }
 }
 
 fn percentile_ms(samples: &[Duration], percentile: usize) -> f64 {

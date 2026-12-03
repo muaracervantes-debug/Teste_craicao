@@ -63,6 +63,10 @@ A simulação mantém os zumbis em um vetor contíguo de estruturas pequenas. To
 
 A representação visual continua sendo um disco verde horizontal, mas sua geometria não é mais construída na CPU. Cada entidade gera um registro de instância de 28 bytes (centro, raio e cor); o vertex shader usa `vertex_index` para produzir os seis vértices de um quad compartilhado, e o fragment shader descarta os pixels fora do círculo. O renderer envia os registros em um único buffer de instâncias e executa uma chamada instanciada para a população. O marcador do jogador é outro registro no mesmo lote, com raio e cor azul-escura. Essa etapa ainda não utiliza Sprite Atlas ou texturas; preserva os discos sólidos para isolar o ganho do instancing.
 
+## Colisão suave entre zumbis
+
+A simulação trata cada zumbi como um círculo no plano XZ, com raio de 0,42 bloco. Depois do movimento, a grade espacial encontra pares que podem se sobrepor. Cada par é processado uma única vez; a distância circular exata confirma se existe sobreposição. A correção é simétrica e parcial: cada zumbi recebe metade de uma pequena separação, acumulada em um vetor temporário reutilizável. O deslocamento total de cada zumbi é limitado a 0,12 bloco por quadro para reduzir saltos em aglomerações densas. Quando dois centros coincidem, uma direção cardinal determinística evita divisão por zero. A grade é reconstruída antes da resolução e novamente depois, mantendo consultas futuras coerentes com as posições corrigidas. A colisão não considera o marcador azul do jogador, obstáculos do terreno nem empurrões de estruturas; o objetivo desta etapa é impedir que os discos dos zumbis ocupem exatamente o mesmo espaço.
+
 ## Persistência
 
 O `ChunkStore` grava um arquivo versionado para cada coordenada global, armazenando tamanho, coordenadas, comprimento do payload e checksum antes dos bytes compactos dos blocos. O carregamento valida a versão, os metadados, o tamanho, o checksum e os identificadores de bloco; um arquivo inválido é rejeitado e o chunk é regenerado. Os dados ficam separados por tamanho do chunk, altura máxima, modo de terreno e seed para evitar misturar mundos incompatíveis.

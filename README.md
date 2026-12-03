@@ -35,6 +35,10 @@ cargo run --release
 
 No menu aberto por **Esc**, digite a nova quantidade no campo **QUANTIDADE DE ZUMBIS** e pressione **Enter** ou **APLICAR**. A população anterior é descartada e uma população inteiramente nova é criada. O valor aceita de 0 a 10.000. Use **Tab** para alternar entre os campos. O botão **MOSTRAR GRADE DE CHUNKS** liga ou desliga imediatamente as linhas amarelas que delimitam os chunks.
 
+### Colisão circular dos zumbis
+
+Os zumbis usam colisão círculo-círculo no plano XZ. A grade espacial seleciona pares candidatos, cada par é processado uma única vez e a repulsão corrige apenas parte da sobreposição por quadro. O deslocamento corretivo por entidade é limitado a 0,12 bloco por quadro. O benchmark dedicado registra o tempo da grade, da resolução de colisões, a quantidade de pares candidatos e a quantidade de pares sobrepostos.
+
 ### Benchmark dedicado de zumbis
 
 ```powershell

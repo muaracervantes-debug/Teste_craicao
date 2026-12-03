@@ -694,10 +694,7 @@ mod tests {
             chunk_radius: 2,
         };
         let world = generate_world(config);
-        let positions = [
-            Vec3::new(2.0, 99.0, 3.0),
-            Vec3::new(8.0, 99.0, 9.0),
-        ];
+        let positions = [Vec3::new(2.0, 99.0, 3.0), Vec3::new(8.0, 99.0, 9.0)];
         let simulation =
             ZombieSimulation::new_with_spawn_positions(&world, config, Vec3::ZERO, &positions);
 

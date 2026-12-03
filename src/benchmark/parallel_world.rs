@@ -1,6 +1,7 @@
 use std::{
     fs::File,
     io::{BufWriter, Write},
+    sync::Barrier,
     thread,
     time::{Duration, Instant},
 };
@@ -277,11 +278,13 @@ fn rebuild_meshes_parallel(
     let end_to_end_started = Instant::now();
     let (totals, phase) = thread::scope(|scope| {
         let mut handles = Vec::with_capacity(worker_count);
-        let phase_started = Instant::now();
+        let barrier = Barrier::new(worker_count + 1);
 
         for worker_index in 0..worker_count {
             let chunk_list = &chunks;
+            let start_barrier = &barrier;
             handles.push(scope.spawn(move || {
+                start_barrier.wait();
                 let mut local = MeshTotals::default();
                 for chunk in chunk_list.iter().skip(worker_index).step_by(worker_count) {
                     local.include(ChunkMesh::build_with_mode(chunk, world, mode));
@@ -289,6 +292,9 @@ fn rebuild_meshes_parallel(
                 local
             }));
         }
+
+        let phase_started = Instant::now();
+        barrier.wait();
 
         let mut combined = MeshTotals::default();
         for handle in handles {
@@ -302,4 +308,35 @@ fn rebuild_meshes_parallel(
     });
 
     (end_to_end_started.elapsed(), phase, totals)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::TerrainMode;
+
+    #[test]
+    fn parallel_chunk_generation_matches_sequential_generation() {
+        let terrain = BenchmarkTerrain::new(TerrainMode::Heightmap, 2026, Some(64));
+        let config = terrain
+            .apply_config(WorldConfig {
+                chunk_size: 8,
+                ..BASE_CONFIG
+            })
+            .unwrap();
+        let shape = terrain.world_shape(config).unwrap();
+        let coordinates = chunk_coordinates(shape);
+        let expected = terrain.generate_world(config).unwrap();
+
+        for threads in THREAD_COUNTS {
+            let actual = generate_world_parallel(terrain, config, &coordinates, threads);
+            assert_eq!(actual.chunk_count(), expected.chunk_count());
+
+            for chunk in expected.chunks() {
+                let generated = actual.get_chunk(chunk.coord()).unwrap();
+                assert_eq!(generated.block_bytes(), chunk.block_bytes());
+            }
+        }
+    }
 }

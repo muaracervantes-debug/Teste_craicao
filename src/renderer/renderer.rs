@@ -71,6 +71,7 @@ pub struct Renderer {
     hud: HudOverlay,
     zombie_buffer: wgpu::Buffer,
     zombie_vertex_count: u32,
+    zombie_buffer_capacity_vertices: usize,
     zombie_buffer_bytes: usize,
 }
 
@@ -194,7 +195,8 @@ impl Renderer {
             cache: None,
         });
 
-        let zombie_buffer_bytes = 5_000 * 12 * 3 * size_of::<Vertex>();
+        let zombie_buffer_capacity_vertices = 4;
+        let zombie_buffer_bytes = zombie_buffer_capacity_vertices * size_of::<Vertex>();
         let zombie_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("zombie-discs-instance-batch"),
             size: zombie_buffer_bytes as u64,
@@ -217,6 +219,7 @@ impl Renderer {
             hud: HudOverlay::new(device, surface_format),
             zombie_buffer,
             zombie_vertex_count: 0,
+            zombie_buffer_capacity_vertices,
             zombie_buffer_bytes,
         }
     }
@@ -270,9 +273,27 @@ impl Renderer {
     }
 
     /// Atualiza a geometria consolidada dos discos. Todos os zumbis usam um único buffer e draw call.
-    pub fn update_zombies(&mut self, queue: &wgpu::Queue, vertices: &[Vertex]) {
+    pub fn update_zombies(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        vertices: &[Vertex],
+    ) {
         const MAX_VERTICES: usize = 5_000 * 12 * 3;
         let count = vertices.len().min(MAX_VERTICES);
+
+        if count > self.zombie_buffer_capacity_vertices {
+            let capacity = count.next_power_of_two().min(MAX_VERTICES);
+            self.zombie_buffer_bytes = capacity * size_of::<Vertex>();
+            self.zombie_buffer_capacity_vertices = capacity;
+            self.zombie_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("zombie-discs-batched-vertices"),
+                size: self.zombie_buffer_bytes as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+
         if count > 0 {
             queue.write_buffer(
                 &self.zombie_buffer,

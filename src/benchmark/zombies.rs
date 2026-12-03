@@ -19,6 +19,91 @@ const WIDTH: u32 = 960;
 const HEIGHT: u32 = 540;
 const GPU_TIMEOUT: Duration = Duration::from_secs(60);
 
+#[derive(Clone, Copy, Debug)]
+enum ZombieScenario {
+    DistributedMap,
+    SharedDestination,
+    NarrowPassage,
+}
+
+impl ZombieScenario {
+    const ALL: [Self; 3] = [
+        Self::DistributedMap,
+        Self::SharedDestination,
+        Self::NarrowPassage,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::DistributedMap => "distributed_map",
+            Self::SharedDestination => "shared_destination",
+            Self::NarrowPassage => "narrow_passage",
+        }
+    }
+
+    fn uses_shared_navigation(self) -> bool {
+        matches!(self, Self::SharedDestination)
+    }
+
+    fn positions(self, config: WorldConfig, count: usize) -> Vec<Vec3> {
+        let side = ((config.chunk_radius * 2 + 1) * config.chunk_size) as f32;
+        let margin = 8.0;
+        let min_x = -(config.chunk_radius * config.chunk_size) as f32 + margin;
+        let min_z = min_x;
+        let usable_side = side - margin * 2.0;
+        let mut positions = Vec::with_capacity(count);
+
+        match self {
+            Self::DistributedMap => {
+                let columns = (count as f32).sqrt().ceil().max(1.0) as usize;
+                let rows = count.div_ceil(columns);
+                let step_x = usable_side / columns as f32;
+                let step_z = usable_side / rows as f32;
+
+                for index in 0..count {
+                    let column = index % columns;
+                    let row = index / columns;
+                    positions.push(Vec3::new(
+                        min_x + (column as f32 + 0.5) * step_x,
+                        0.0,
+                        min_z + (row as f32 + 0.5) * step_z,
+                    ));
+                }
+            }
+            Self::SharedDestination => {
+                // Distribuição uniforme em um anel; todos os agentes usam o alvo central.
+                const GOLDEN_ANGLE: f32 = 2.399_963_1;
+                let inner_radius = 18.0_f32;
+                let outer_radius = 30.0_f32;
+                for index in 0..count {
+                    let fraction = (index as f32 + 0.5) / count.max(1) as f32;
+                    let radius = (inner_radius * inner_radius
+                        + fraction * (outer_radius * outer_radius - inner_radius * inner_radius))
+                        .sqrt();
+                    let angle = index as f32 * GOLDEN_ANGLE;
+                    positions.push(Vec3::new(
+                        angle.cos() * radius,
+                        0.0,
+                        angle.sin() * radius,
+                    ));
+                }
+            }
+            Self::NarrowPassage => {
+                // Corredor sintético de 0,6 bloco de largura; não representa pathfinding com paredes.
+                for index in 0..count {
+                    let fraction = (index as f32 + 0.5) / count.max(1) as f32;
+                    let x = min_x + fraction * usable_side;
+                    let lateral_offset = (index as f32 * 12.989_8).sin() * 0.30;
+                    positions.push(Vec3::new(x, 0.0, -2.0 + lateral_offset));
+                }
+            }
+        }
+
+        positions
+    }
+}
+
+
 pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
     let config = terrain.apply_config(WorldConfig {
         chunk_size: 16,
@@ -53,180 +138,230 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
     let file = File::create("benchmark_zombies.csv")
         .map_err(|e| format!("Não foi possível criar benchmark_zombies.csv: {e}"))?;
     let mut csv = BufWriter::new(file);
-    let header = "zombie_count,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,total_chunks,world_generation_ms,repeats,measured_frames,flow_field_cells,simulation_memory_bytes,entity_memory_bytes,flow_field_memory_bytes,instance_count,quad_vertex_invocations,instance_data_bytes,instance_capacity_bytes,spawn_median_ms,flow_field_rebuild_count,flow_field_rebuild_median_ms,flow_field_rebuild_p95_ms,movement_median_ms,movement_p95_ms,movement_max_ms,movement_ns_per_zombie,instance_build_median_ms,instance_build_p95_ms,instance_build_max_ms,spatial_grid_build_median_ms,collision_median_ms,collision_p95_ms,collision_candidate_pairs_median,collision_overlapping_pairs_median,gpu_adapter,gpu_backend,gpu_buffer_initialization_ms,gpu_upload_enqueue_median_ms,gpu_upload_submit_wait_median_ms,gpu_buffer_capacity_bytes,gpu_frame_median_ms,gpu_frame_p95_ms,equivalent_gpu_fps,process_ram_checkpoint_bytes";
+    let header = "zombie_count,scenario,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,total_chunks,world_generation_ms,repeats,movement_frames,collision_samples,flow_field_cells,simulation_memory_bytes,entity_memory_bytes,flow_field_memory_bytes,instance_count,quad_vertex_invocations,instance_data_bytes,instance_capacity_bytes,spawn_median_ms,flow_field_rebuild_count,flow_field_rebuild_median_ms,flow_field_rebuild_p95_ms,movement_median_ms,movement_p95_ms,movement_max_ms,movement_ns_per_zombie,instance_build_median_ms,instance_build_p95_ms,instance_build_max_ms,spatial_grid_build_median_ms,collision_median_ms,collision_p95_ms,collision_candidate_pairs_median,collision_overlapping_pairs_median,gpu_adapter,gpu_backend,gpu_buffer_initialization_ms,gpu_upload_enqueue_median_ms,gpu_upload_submit_wait_median_ms,gpu_buffer_capacity_bytes,gpu_frame_median_ms,gpu_frame_p95_ms,equivalent_gpu_fps,process_ram_checkpoint_bytes";
     writeln!(csv, "{header}").map_err(|e| format!("Erro ao escrever cabeçalho: {e}"))?;
 
     let mut system = System::new();
     let pid = sysinfo::get_current_pid().ok();
 
     for count in COUNTS {
-        eprintln!("[benchmark-zombies] medindo {count} zumbis.");
-        let mut spawn_samples = Vec::with_capacity(repeats);
-        let mut simulation = None;
-        for _ in 0..repeats {
-            let started = Instant::now();
-            let next = ZombieSimulation::new(&world, config, Vec3::ZERO, count);
-            spawn_samples.push(started.elapsed());
-            simulation = Some(next);
-        }
-        let mut simulation =
-            simulation.ok_or_else(|| "Repetições deve ser maior que zero.".to_owned())?;
+        for scenario in ZombieScenario::ALL {
+            eprintln!(
+                "[benchmark-zombies] cenário={} zumbis={count}.",
+                scenario.name()
+            );
+            let positions = scenario.positions(config, count);
+            let mut spawn_samples = Vec::with_capacity(repeats);
+            let mut simulation = None;
 
-        let mut movement = Vec::with_capacity(FRAMES);
-        let mut flow_build = Vec::new();
-        let mut instance_build = Vec::with_capacity(FRAMES);
-        let mut spatial_grid_build = Vec::with_capacity(FRAMES);
-        let mut collision_samples = Vec::with_capacity(FRAMES);
-        let mut collision_candidate_pairs = Vec::with_capacity(FRAMES);
-        let mut collision_overlapping_pairs = Vec::with_capacity(FRAMES);
-        let mut instances = Vec::with_capacity(count);
-        for frame in 0..FRAMES {
-            let timings = simulation.update_profiled(&world, config, Vec3::ZERO, DT);
-            movement.push(timings.movement);
-            spatial_grid_build.push(timings.spatial_grid_build);
-            collision_samples.push(timings.collision);
-            collision_candidate_pairs.push(timings.collision_candidate_pairs);
-            collision_overlapping_pairs.push(timings.collision_overlapping_pairs);
-            if !timings.flow_field_build.is_zero() {
-                flow_build.push(timings.flow_field_build);
-            }
-            let started = Instant::now();
-            simulation.build_render_instances(&mut instances);
-            instance_build.push(started.elapsed());
-            if (frame + 1) % 10 == 0 {
-                eprintln!(
-                    "[benchmark-zombies] {count}: {}/{} quadros",
-                    frame + 1,
-                    FRAMES
+            let mut movement = Vec::with_capacity(FRAMES);
+            let mut flow_build = Vec::new();
+            let mut instance_build = Vec::with_capacity(FRAMES);
+            let mut spatial_grid_build = Vec::with_capacity(if scenario.uses_shared_navigation() {
+                FRAMES
+            } else {
+                repeats
+            });
+            let mut collision_samples = Vec::with_capacity(if scenario.uses_shared_navigation() {
+                FRAMES
+            } else {
+                repeats
+            });
+            let mut collision_candidate_pairs = Vec::with_capacity(collision_samples.capacity());
+            let mut collision_overlapping_pairs = Vec::with_capacity(collision_samples.capacity());
+
+            // Cada repetição estática começa exatamente da mesma distribuição espacial.
+            // No cenário de destino compartilhado, a última população avança durante FRAMES.
+            for _ in 0..repeats {
+                let started = Instant::now();
+                let mut next = ZombieSimulation::new_with_spawn_positions(
+                    &world,
+                    config,
+                    Vec3::ZERO,
+                    &positions,
                 );
+                spawn_samples.push(started.elapsed());
+
+                if !scenario.uses_shared_navigation() {
+                    let timings = next.update_collisions_profiled(DT);
+                    spatial_grid_build.push(timings.spatial_grid_build);
+                    collision_samples.push(timings.collision);
+                    collision_candidate_pairs.push(timings.candidate_pairs);
+                    collision_overlapping_pairs.push(timings.overlapping_pairs);
+                }
+
+                simulation = Some(next);
             }
-        }
 
-        let instance_count = instances.len();
-        let quad_vertex_invocations = instance_count * 6;
-        let instance_data_bytes = instance_count * std::mem::size_of::<ZombieRenderInstance>();
-        let instance_capacity_bytes =
-            instances.capacity() * std::mem::size_of::<ZombieRenderInstance>();
-        let entity_bytes = simulation.entity_memory_bytes();
-        let flow_bytes = simulation.flow_field_memory_bytes();
-        let simulation_bytes = simulation.estimated_memory_bytes();
-        let flow_cells = simulation.flow_field_cell_count();
+            let mut simulation = simulation
+                .ok_or_else(|| "Repetições deve ser maior que zero.".to_owned())?;
 
-        // Primeira gravação mede a criação/crescimento do buffer; as próximas isolam atualização.
-        let started = Instant::now();
-        renderer.update_zombies(&device, &queue, &instances);
-        let submit = queue.submit(std::iter::empty::<wgpu::CommandBuffer>());
-        wait_gpu(&device, submit)?;
-        let buffer_initialization_ms = ms(started.elapsed());
+            if scenario.uses_shared_navigation() {
+                for frame in 0..FRAMES {
+                    let timings =
+                        simulation.update_profiled(&world, config, Vec3::ZERO, DT);
+                    movement.push(timings.movement);
+                    spatial_grid_build.push(timings.spatial_grid_build);
+                    collision_samples.push(timings.collision);
+                    collision_candidate_pairs.push(timings.collision_candidate_pairs);
+                    collision_overlapping_pairs.push(timings.collision_overlapping_pairs);
+                    if !timings.flow_field_build.is_zero() {
+                        flow_build.push(timings.flow_field_build);
+                    }
 
-        let mut enqueue_samples = Vec::with_capacity(repeats);
-        let mut upload_samples = Vec::with_capacity(repeats);
-        for _ in 0..repeats {
-            let total_started = Instant::now();
-            let enqueue_started = Instant::now();
+                    if (frame + 1) % 10 == 0 {
+                        eprintln!(
+                            "[benchmark-zombies] cenário={} {count}: {}/{} quadros.",
+                            scenario.name(),
+                            frame + 1,
+                            FRAMES
+                        );
+                    }
+                }
+            }
+
+            let mut instances = Vec::with_capacity(count);
+            for _ in 0..FRAMES {
+                let started = Instant::now();
+                simulation.build_render_instances(&mut instances);
+                instance_build.push(started.elapsed());
+            }
+
+            let instance_count = instances.len();
+            let quad_vertex_invocations = instance_count * 6;
+            let instance_data_bytes =
+                instance_count * std::mem::size_of::<ZombieRenderInstance>();
+            let instance_capacity_bytes =
+                instances.capacity() * std::mem::size_of::<ZombieRenderInstance>();
+            let entity_bytes = simulation.entity_memory_bytes();
+            let flow_bytes = simulation.flow_field_memory_bytes();
+            let simulation_bytes = simulation.estimated_memory_bytes();
+            let flow_cells = simulation.flow_field_cell_count();
+
+            // A renderização é medida em cada distribuição porque aglomerações alteram o overdraw.
+            let started = Instant::now();
             renderer.update_zombies(&device, &queue, &instances);
-            enqueue_samples.push(enqueue_started.elapsed());
             let submit = queue.submit(std::iter::empty::<wgpu::CommandBuffer>());
             wait_gpu(&device, submit)?;
-            upload_samples.push(total_started.elapsed());
+            let buffer_initialization_ms = ms(started.elapsed());
+
+            let mut enqueue_samples = Vec::with_capacity(repeats);
+            let mut upload_samples = Vec::with_capacity(repeats);
+            for _ in 0..repeats {
+                let total_started = Instant::now();
+                let enqueue_started = Instant::now();
+                renderer.update_zombies(&device, &queue, &instances);
+                enqueue_samples.push(enqueue_started.elapsed());
+                let submit = queue.submit(std::iter::empty::<wgpu::CommandBuffer>());
+                wait_gpu(&device, submit)?;
+                upload_samples.push(total_started.elapsed());
+            }
+
+            let warmup =
+                renderer.render_offscreen(&device, &queue, &target_view, view_projection);
+            wait_gpu(&device, warmup)?;
+            let mut gpu_frames = Vec::with_capacity(repeats);
+            for _ in 0..repeats {
+                let started = Instant::now();
+                let submit =
+                    renderer.render_offscreen(&device, &queue, &target_view, view_projection);
+                wait_gpu(&device, submit)?;
+                gpu_frames.push(started.elapsed());
+            }
+
+            system.refresh_memory();
+            if let Some(pid) = pid {
+                system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+            }
+            let process_ram = pid
+                .and_then(|p| system.process(p).map(|proc| proc.memory()))
+                .unwrap_or_default();
+
+            let spawn_ms = median_ms(&spawn_samples);
+            let flow_median = median_ms(&flow_build);
+            let flow_p95 = percentile_ms(&flow_build, 95);
+            let move_median = median_ms(&movement);
+            let move_p95 = percentile_ms(&movement, 95);
+            let move_max = max_ms(&movement);
+            let move_ns_per_zombie = if count == 0 {
+                0.0
+            } else {
+                move_median * 1_000_000.0 / count as f64
+            };
+            let instance_build_median = median_ms(&instance_build);
+            let instance_build_p95 = percentile_ms(&instance_build, 95);
+            let instance_build_max = max_ms(&instance_build);
+            let spatial_grid_build_median = median_ms(&spatial_grid_build);
+            let collision_median = median_ms(&collision_samples);
+            let collision_p95 = percentile_ms(&collision_samples, 95);
+            let collision_candidate_pairs_median = median_usize(&collision_candidate_pairs);
+            let collision_overlapping_pairs_median =
+                median_usize(&collision_overlapping_pairs);
+            let enqueue_median = median_ms(&enqueue_samples);
+            let upload_median = median_ms(&upload_samples);
+            let gpu_frame_median = median_ms(&gpu_frames);
+            let gpu_frame_p95 = percentile_ms(&gpu_frames, 95);
+            let equivalent_fps = if gpu_frame_median > 0.0 {
+                1000.0 / gpu_frame_median
+            } else {
+                0.0
+            };
+
+            let movement_frames = movement.len();
+            let collision_sample_count = collision_samples.len();
+            let row = format!(
+                "{},{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.1},{:.1},{},{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.2},{}",
+                count,
+                scenario.name(),
+                terrain.mode_name(),
+                terrain.seed(),
+                shape.width_blocks,
+                shape.depth_blocks,
+                shape.height_blocks,
+                world.chunk_count(),
+                world_generation_ms,
+                repeats,
+                movement_frames,
+                collision_sample_count,
+                flow_cells,
+                simulation_bytes,
+                entity_bytes,
+                flow_bytes,
+                instance_count,
+                quad_vertex_invocations,
+                instance_data_bytes,
+                instance_capacity_bytes,
+                spawn_ms,
+                flow_build.len(),
+                flow_median,
+                flow_p95,
+                move_median,
+                move_p95,
+                move_max,
+                move_ns_per_zombie,
+                instance_build_median,
+                instance_build_p95,
+                instance_build_max,
+                spatial_grid_build_median,
+                collision_median,
+                collision_p95,
+                collision_candidate_pairs_median,
+                collision_overlapping_pairs_median,
+                csv_escape(&adapter_info.name),
+                format!("{:?}", adapter_info.backend),
+                buffer_initialization_ms,
+                enqueue_median,
+                upload_median,
+                renderer.zombie_buffer_capacity_bytes(),
+                gpu_frame_median,
+                gpu_frame_p95,
+                equivalent_fps,
+                process_ram
+            );
+            println!("{row}");
+            writeln!(csv, "{row}")
+                .map_err(|e| format!("Erro ao gravar linha: {e}"))?;
         }
-
-        let warmup = renderer.render_offscreen(&device, &queue, &target_view, view_projection);
-        wait_gpu(&device, warmup)?;
-        let mut gpu_frames = Vec::with_capacity(repeats);
-        for _ in 0..repeats {
-            let started = Instant::now();
-            let submit = renderer.render_offscreen(&device, &queue, &target_view, view_projection);
-            wait_gpu(&device, submit)?;
-            gpu_frames.push(started.elapsed());
-        }
-
-        system.refresh_memory();
-        if let Some(pid) = pid {
-            system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-        }
-        let process_ram = pid
-            .and_then(|p| system.process(p).map(|proc| proc.memory()))
-            .unwrap_or_default();
-
-        let spawn_ms = median_ms(&spawn_samples);
-        let flow_median = median_ms(&flow_build);
-        let flow_p95 = percentile_ms(&flow_build, 95);
-        let move_median = median_ms(&movement);
-        let move_p95 = percentile_ms(&movement, 95);
-        let move_max = max_ms(&movement);
-        let move_ns_per_zombie = if count == 0 {
-            0.0
-        } else {
-            move_median * 1_000_000.0 / count as f64
-        };
-        let instance_build_median = median_ms(&instance_build);
-        let instance_build_p95 = percentile_ms(&instance_build, 95);
-        let instance_build_max = max_ms(&instance_build);
-        let spatial_grid_build_median = median_ms(&spatial_grid_build);
-        let collision_median = median_ms(&collision_samples);
-        let collision_p95 = percentile_ms(&collision_samples, 95);
-        let collision_candidate_pairs_median = median_usize(&collision_candidate_pairs);
-        let collision_overlapping_pairs_median = median_usize(&collision_overlapping_pairs);
-        let enqueue_median = median_ms(&enqueue_samples);
-        let upload_median = median_ms(&upload_samples);
-        let gpu_frame_median = median_ms(&gpu_frames);
-        let gpu_frame_p95 = percentile_ms(&gpu_frames, 95);
-        let equivalent_fps = if gpu_frame_median > 0.0 {
-            1000.0 / gpu_frame_median
-        } else {
-            0.0
-        };
-
-        let row = format!(
-            "{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.1},{:.1},{},{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.2},{}",
-            count,
-            terrain.mode_name(),
-            terrain.seed(),
-            shape.width_blocks,
-            shape.depth_blocks,
-            shape.height_blocks,
-            world.chunk_count(),
-            world_generation_ms,
-            repeats,
-            FRAMES,
-            flow_cells,
-            simulation_bytes,
-            entity_bytes,
-            flow_bytes,
-            instance_count,
-            quad_vertex_invocations,
-            instance_data_bytes,
-            instance_capacity_bytes,
-            spawn_ms,
-            flow_build.len(),
-            flow_median,
-            flow_p95,
-            move_median,
-            move_p95,
-            move_max,
-            move_ns_per_zombie,
-            instance_build_median,
-            instance_build_p95,
-            instance_build_max,
-            spatial_grid_build_median,
-            collision_median,
-            collision_p95,
-            collision_candidate_pairs_median,
-            collision_overlapping_pairs_median,
-            csv_escape(&adapter_info.name),
-            format!("{:?}", adapter_info.backend),
-            buffer_initialization_ms,
-            enqueue_median,
-            upload_median,
-            renderer.zombie_buffer_capacity_bytes(),
-            gpu_frame_median,
-            gpu_frame_p95,
-            equivalent_fps,
-            process_ram
-        );
-        println!("{row}");
-        writeln!(csv, "{row}").map_err(|e| format!("Erro ao gravar linha: {e}"))?;
     }
 
     csv.flush()

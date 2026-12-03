@@ -90,6 +90,10 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 - Sem LOD ou Occlusion Culling.
 - Vértices armazenados em coordenadas de mundo em ponto flutuante; origem flutuante será considerada antes de ampliar o mundo para coordenadas muito distantes.
 
+## Cenários de teste da colisão
+
+O benchmark de zumbis executa os três casos para cada população (100, 1.000 e 10.000): (1) distribuição em grade uniforme por toda a região carregada, medindo somente o estágio de colisão; (2) agentes inicialmente dispostos em um anel e atualizados por 30 quadros em direção ao mesmo alvo central, exercitando movimento compartilhado e colisão; (3) agentes concentrados em uma faixa sintética de 0,6 bloco de largura, medindo colisão a partir da mesma configuração inicial em amostras independentes. O terceiro caso testa densidade e sobreposição na passagem, mas não implementa paredes, confinamento físico ou pathfinding que respeite corredores. O CSV registra cenário e amostras para que os custos sejam comparados sem misturar as três distribuições.
+
 ## Benchmark dedicado de zumbis
 
 O comando `cargo run --release -- --benchmark-zombies --repeats N` executa cenários independentes com 100, 1.000 e 10.000 zumbis e grava `benchmark_zombies.csv`. O teste usa o mesmo `ZombieSimulation`, construção de instâncias, buffer dinâmico por instância e pipeline wgpu do protótipo. Mede criação da população (incluindo o Flow Field inicial), reconstruções periódicas do campo, movimento por quadro, montagem CPU dos registros de 28 bytes, capacidade do vetor, upload para GPU, espera da fila e renderização offscreen instanciada. O CSV registra quantidade de instâncias, invocações de vértice do quad, bytes/capacidade das instâncias, medianas, p95 e máximos onde aplicável, memória estimada de entidades/campo, adaptador/backend e uma leitura pontual de RAM. A renderização offscreen não mede janela, VSync, HUD ou apresentação e seu FPS equivalente não representa o FPS real do jogo. Esse benchmark é executado separadamente dos conjuntos de benchmark de chunks.

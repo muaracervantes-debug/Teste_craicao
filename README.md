@@ -39,6 +39,10 @@ No menu aberto por **Esc**, digite a nova quantidade no campo **QUANTIDADE DE ZU
 
 Os zumbis usam colisão círculo-círculo no plano XZ. A grade espacial seleciona pares candidatos, cada par é processado uma única vez e a repulsão corrige apenas parte da sobreposição por quadro. A resposta é escalada pelo delta time para manter comportamento próximo entre taxas de quadros; o deslocamento corretivo é limitado a 7,2 blocos por segundo (0,12 por quadro a 60 Hz). O benchmark dedicado registra o tempo da grade, da resolução de colisões, a quantidade de pares candidatos e a quantidade de pares sobrepostos.
 
+### Cenários do benchmark de colisão
+
+O comando `cargo run --release -- --benchmark-zombies --repeats 5` executa três distribuições com 100, 1.000 e 10.000 zumbis: `distributed_map` espalha os agentes em uma grade uniforme por toda a região; `shared_destination` coloca a população em um anel e simula todos seguindo o mesmo alvo central; `narrow_passage` concentra os agentes em uma faixa sintética de 0,6 bloco de largura. O teste de passagem estreita mede uma configuração espacial de pressão; não simula paredes nem pathfinding por corredor, pois esses sistemas ainda não fazem parte desta etapa. Para distribuições estáticas, cada amostra recria a mesma posição inicial antes de medir uma resolução de colisão; no cenário de destino compartilhado, a população avança por 30 quadros. O CSV contém o nome do cenário, quantidade de amostras de colisão, pares candidatos/sobrepostos, tempo de reconstrução da grade, tempo da colisão, além das medidas de upload e renderização offscreen. Cada cenário gera uma linha por tamanho de população.
+
 ### Benchmark dedicado de zumbis
 
 ```powershell

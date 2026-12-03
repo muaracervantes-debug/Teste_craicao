@@ -1007,8 +1007,13 @@ impl State {
                 self.camera.target(),
                 delta_seconds,
             );
-            self.zombies.build_render_instances(&mut self.zombie_instances);
-            append_player_instance(&self.world, self.camera.target(), &mut self.zombie_instances);
+            self.zombies
+                .build_render_instances(&mut self.zombie_instances);
+            append_player_instance(
+                &self.world,
+                self.camera.target(),
+                &mut self.zombie_instances,
+            );
             self.renderer
                 .update_zombies(&self.device, &self.queue, &self.zombie_instances);
         }

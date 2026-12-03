@@ -3,6 +3,11 @@ mod memory;
 mod multi_update;
 mod parallel;
 mod parallel_world;
+mod terrain_profiles;
+mod build_destroy;
+mod streaming;
+mod rendering;
+mod stability;
 mod updates;
 
 use std::{
@@ -518,6 +523,31 @@ pub fn run_parallel_world(repeats: usize) -> Result<(), String> {
     parallel_world::run(repeats, terrain)
 }
 
+pub fn run_terrain_profiles(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    terrain_profiles::run(repeats, terrain)
+}
+
+pub fn run_build_destroy(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    build_destroy::run(repeats, terrain)
+}
+
+pub fn run_streaming(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    streaming::run(repeats, terrain)
+}
+
+pub fn run_rendering(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    rendering::run(repeats, terrain)
+}
+
+pub fn run_stability() -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    stability::run(terrain)
+}
+
 pub fn run_gpu(repeats: usize) -> Result<(), String> {
     let terrain = BenchmarkTerrain::from_env()?;
     gpu::run(repeats, terrain)
@@ -541,8 +571,13 @@ pub fn run_all(repeats: usize) -> Result<(), String> {
     multi_update::run(repeats, terrain)?;
     parallel::run(repeats, terrain)?;
     parallel_world::run(repeats, terrain)?;
+    terrain_profiles::run(repeats, terrain)?;
+    build_destroy::run(repeats, terrain)?;
+    streaming::run(repeats, terrain)?;
+    stability::run(terrain)?;
     memory::run(repeats, terrain)?;
-    gpu::run(repeats, terrain)
+    gpu::run(repeats, terrain)?;
+    rendering::run(repeats, terrain)
 }
 
 #[cfg(test)]

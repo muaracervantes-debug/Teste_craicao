@@ -472,3 +472,78 @@ fn max_ms(samples: &[Duration]) -> f64 {
 fn csv_escape(value: &str) -> String {
     value.replace(',', "_").replace('"', "_")
 }
+
+/// Compara tamanhos da grade espacial sem alterar navegação ou distribuição dos agentes.
+pub(super) fn run_grid_comparison(
+    repeats: usize,
+    terrain: BenchmarkTerrain,
+) -> Result<(), String> {
+    const CELL_SIZES: [f32; 5] = [0.5, 0.84, 1.0, 2.0, 4.0];
+    let config = terrain.apply_config(WorldConfig {
+        chunk_size: 16,
+        layer_height: 64,
+        chunk_radius: 4,
+    })?;
+    let world = terrain.generate_world(config)?;
+    let file = File::create("benchmark_zombie_grid.csv")
+        .map_err(|e| format!("Não foi possível criar benchmark_zombie_grid.csv: {e}"))?;
+    let mut csv = BufWriter::new(file);
+    writeln!(
+        csv,
+        "zombie_count,scenario,cell_size_blocks,repeats,grid_build_median_ms,collision_median_ms,collision_p95_ms,candidate_pairs_median,overlapping_pairs_median,simulation_memory_bytes"
+    )
+    .map_err(|e| format!("Erro ao escrever cabeçalho: {e}"))?;
+
+    for count in COUNTS {
+        for scenario in ZombieScenario::ALL {
+            let positions = scenario.positions(config, count);
+            for cell_size in CELL_SIZES {
+                eprintln!(
+                    "[benchmark-zombie-grid] cenário={} zumbis={} célula={:.2}",
+                    scenario.name(),
+                    count,
+                    cell_size
+                );
+                let mut grid_build = Vec::with_capacity(repeats);
+                let mut collision = Vec::with_capacity(repeats);
+                let mut candidates = Vec::with_capacity(repeats);
+                let mut overlaps = Vec::with_capacity(repeats);
+                let mut memory_bytes = 0;
+
+                for _ in 0..repeats {
+                    let mut simulation = ZombieSimulation::new_with_spawn_positions_and_grid_size(
+                        &world,
+                        config,
+                        Vec3::ZERO,
+                        &positions,
+                        cell_size,
+                    );
+                    let timings = simulation.update_collisions_profiled(DT);
+                    grid_build.push(timings.spatial_grid_build);
+                    collision.push(timings.collision);
+                    candidates.push(timings.candidate_pairs);
+                    overlaps.push(timings.overlapping_pairs);
+                    memory_bytes = simulation.estimated_memory_bytes();
+                }
+
+                writeln!(
+                    csv,
+                    "{count},{},{cell_size:.2},{repeats},{:.6},{:.6},{:.6},{:.0},{:.0},{memory_bytes}",
+                    scenario.name(),
+                    median_ms(&grid_build),
+                    median_ms(&collision),
+                    percentile_ms(&collision, 95),
+                    median_usize(&candidates),
+                    median_usize(&overlaps),
+                )
+                .map_err(|e| format!("Erro ao escrever resultado: {e}"))?;
+            }
+        }
+    }
+
+    csv.flush()
+        .map_err(|e| format!("Erro ao finalizar CSV: {e}"))?;
+    eprintln!("[benchmark-zombie-grid] resultado salvo em benchmark_zombie_grid.csv");
+    Ok(())
+}
+

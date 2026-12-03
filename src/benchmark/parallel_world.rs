@@ -328,7 +328,6 @@ fn rebuild_meshes_parallel(
     (end_to_end_started.elapsed(), phase, totals)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

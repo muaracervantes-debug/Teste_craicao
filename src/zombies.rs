@@ -209,15 +209,17 @@ struct SpatialGrid {
     min_z: f32,
     width: usize,
     height: usize,
+    cell_size: f32,
     cells: Vec<Vec<usize>>,
 }
 
 impl SpatialGrid {
-    fn new(flow: &FlowField) -> Self {
-        let width = (((flow.width.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE)
+    fn new(flow: &FlowField, cell_size: f32) -> Self {
+        let cell_size = cell_size.max(0.1);
+        let width = (((flow.width.saturating_sub(1)) as f32 * GRID_SPACING) / cell_size)
             .ceil() as usize
             + 1;
-        let height = (((flow.height.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE)
+        let height = (((flow.height.saturating_sub(1)) as f32 * GRID_SPACING) / cell_size)
             .ceil() as usize
             + 1;
 
@@ -226,6 +228,7 @@ impl SpatialGrid {
             min_z: flow.min_z,
             width,
             height,
+            cell_size,
             cells: (0..width * height).map(|_| Vec::new()).collect(),
         }
     }
@@ -236,10 +239,10 @@ impl SpatialGrid {
     }
 
     fn cell_coords(&self, x: f32, z: f32) -> (usize, usize) {
-        let cx = ((x - self.min_x) / SPATIAL_CELL_SIZE)
+        let cx = ((x - self.min_x) / self.cell_size)
             .floor()
             .clamp(0.0, (self.width - 1) as f32) as usize;
-        let cz = ((z - self.min_z) / SPATIAL_CELL_SIZE)
+        let cz = ((z - self.min_z) / self.cell_size)
             .floor()
             .clamp(0.0, (self.height - 1) as f32) as usize;
         (cx, cz)
@@ -288,17 +291,16 @@ impl SpatialGrid {
         offsets.fill(Vec2::ZERO);
         let mut stats = CollisionStats::default();
 
-        // O diâmetro atual (0,84) é menor que a célula (4,0), então
-        // pares em colisão só podem estar na mesma célula ou em uma das oito adjacentes.
-        const FORWARD_NEIGHBORS: [(isize, isize); 4] = [(1, -1), (0, 1), (1, 0), (1, 1)];
-        debug_assert!(ZOMBIE_RADIUS * 2.0 <= SPATIAL_CELL_SIZE);
+        // A busca considera todas as células que podem conter círculos em contato.
+        // O semiplano orientado visita cada par de células exatamente uma vez, mesmo
+        // quando o tamanho da célula é menor que o diâmetro do zumbi.
+        let range = ((ZOMBIE_RADIUS * 2.0) / self.cell_size).ceil() as isize;
 
         for cell_z in 0..self.height {
             for cell_x in 0..self.width {
                 let cell_index = cell_z * self.width + cell_x;
                 let current = &self.cells[cell_index];
 
-                // Pares dentro da própria célula.
                 for a in 0..current.len() {
                     for b in (a + 1)..current.len() {
                         accumulate_collision_pair(
@@ -307,23 +309,29 @@ impl SpatialGrid {
                     }
                 }
 
-                // Metade orientada da vizinhança evita testar o mesmo par duas vezes.
-                for (dx, dz) in FORWARD_NEIGHBORS {
-                    let neighbor_x = cell_x as isize + dx;
-                    let neighbor_z = cell_z as isize + dz;
-                    if neighbor_x < 0
-                        || neighbor_z < 0
-                        || neighbor_x >= self.width as isize
-                        || neighbor_z >= self.height as isize
-                    {
-                        continue;
-                    }
+                for dz in -range..=range {
+                    for dx in -range..=range {
+                        if dz < 0 || (dz == 0 && dx <= 0) {
+                            continue;
+                        }
+                        let neighbor_x = cell_x as isize + dx;
+                        let neighbor_z = cell_z as isize + dz;
+                        if neighbor_x < 0
+                            || neighbor_z < 0
+                            || neighbor_x >= self.width as isize
+                            || neighbor_z >= self.height as isize
+                        {
+                            continue;
+                        }
 
-                    let neighbor_index = neighbor_z as usize * self.width + neighbor_x as usize;
-                    let neighbor = &self.cells[neighbor_index];
-                    for &a in current {
-                        for &b in neighbor {
-                            accumulate_collision_pair(zombies, offsets, a, b, response, &mut stats);
+                        let neighbor_index = neighbor_z as usize * self.width + neighbor_x as usize;
+                        let neighbor = &self.cells[neighbor_index];
+                        for &a in current {
+                            for &b in neighbor {
+                                accumulate_collision_pair(
+                                    zombies, offsets, a, b, response, &mut stats,
+                                );
+                            }
                         }
                     }
                 }
@@ -431,13 +439,25 @@ impl ZombieSimulation {
         Self::from_parts(flow_field, zombies, target)
     }
 
-    /// Cria uma população nas posições informadas, limitado ao teto global de entidades.
-    /// É usado pelos benchmarks para montar distribuições espaciais determinísticas.
+    /// Cria uma população nas posições informadas usando o tamanho padrão da grade.
     pub fn new_with_spawn_positions(
         world: &World,
         config: WorldConfig,
         target: Vec3,
         positions: &[Vec3],
+    ) -> Self {
+        Self::new_with_spawn_positions_and_grid_size(
+            world, config, target, positions, SPATIAL_CELL_SIZE,
+        )
+    }
+
+    /// Variante parametrizada usada para comparar tamanhos da grade espacial.
+    pub fn new_with_spawn_positions_and_grid_size(
+        world: &World,
+        config: WorldConfig,
+        target: Vec3,
+        positions: &[Vec3],
+        cell_size: f32,
     ) -> Self {
         let flow_field = FlowField::build(world, config, target);
         let zombies = positions
@@ -454,11 +474,20 @@ impl ZombieSimulation {
             })
             .collect();
 
-        Self::from_parts(flow_field, zombies, target)
+        Self::from_parts_with_grid_size(flow_field, zombies, target, cell_size)
     }
 
     fn from_parts(flow_field: FlowField, zombies: Vec<Zombie>, target: Vec3) -> Self {
-        let mut spatial_grid = SpatialGrid::new(&flow_field);
+        Self::from_parts_with_grid_size(flow_field, zombies, target, SPATIAL_CELL_SIZE)
+    }
+
+    fn from_parts_with_grid_size(
+        flow_field: FlowField,
+        zombies: Vec<Zombie>,
+        target: Vec3,
+        cell_size: f32,
+    ) -> Self {
+        let mut spatial_grid = SpatialGrid::new(&flow_field, cell_size);
         spatial_grid.rebuild(&zombies);
         let collision_offsets = vec![Vec2::ZERO; zombies.len()];
 

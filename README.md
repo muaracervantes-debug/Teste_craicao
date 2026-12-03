@@ -37,7 +37,7 @@ No menu aberto por **Esc**, digite a nova quantidade no campo **QUANTIDADE DE ZU
 
 ### Colisão circular dos zumbis
 
-Os zumbis usam colisão círculo-círculo no plano XZ. A grade espacial seleciona pares candidatos, cada par é processado uma única vez e a repulsão corrige apenas parte da sobreposição por quadro. O deslocamento corretivo por entidade é limitado a 0,12 bloco por quadro. O benchmark dedicado registra o tempo da grade, da resolução de colisões, a quantidade de pares candidatos e a quantidade de pares sobrepostos.
+Os zumbis usam colisão círculo-círculo no plano XZ. A grade espacial seleciona pares candidatos, cada par é processado uma única vez e a repulsão corrige apenas parte da sobreposição por quadro. A resposta é escalada pelo delta time para manter comportamento próximo entre taxas de quadros; o deslocamento corretivo é limitado a 7,2 blocos por segundo (0,12 por quadro a 60 Hz). O benchmark dedicado registra o tempo da grade, da resolução de colisões, a quantidade de pares candidatos e a quantidade de pares sobrepostos.
 
 ### Benchmark dedicado de zumbis
 

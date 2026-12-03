@@ -13,7 +13,8 @@ const SPATIAL_CELL_SIZE: f32 = 4.0;
 const FLOW_REFRESH: Duration = Duration::from_millis(250);
 const ZOMBIE_SPEED: f32 = 3.0;
 const ZOMBIE_RADIUS: f32 = 0.42;
-const MAX_COLLISION_PUSH_PER_FRAME: f32 = 0.12;
+const COLLISION_RESPONSE_PER_60HZ_FRAME: f32 = 0.30;
+const MAX_COLLISION_PUSH_SPEED: f32 = 7.2;
 pub const MAX_ZOMBIES: usize = 10_000;
 static NEXT_SPAWN_SEED: AtomicU32 = AtomicU32::new(0xA341_316C);
 const PLAYER_RADIUS: f32 = 0.62;
@@ -275,6 +276,7 @@ impl SpatialGrid {
         &self,
         zombies: &[Zombie],
         offsets: &mut [Vec2],
+        response: f32,
     ) -> CollisionStats {
         offsets.fill(Vec2::ZERO);
         let mut stats = CollisionStats::default();
@@ -302,6 +304,7 @@ impl SpatialGrid {
                             offsets,
                             current[a],
                             current[b],
+                            response,
                             &mut stats,
                         );
                     }
@@ -329,6 +332,7 @@ impl SpatialGrid {
                                 offsets,
                                 a,
                                 b,
+                                response,
                                 &mut stats,
                             );
                         }
@@ -361,6 +365,7 @@ fn accumulate_collision_pair(
     offsets: &mut [Vec2],
     a: usize,
     b: usize,
+    response: f32,
     stats: &mut CollisionStats,
 ) {
     stats.candidate_pairs += 1;
@@ -394,7 +399,7 @@ fn accumulate_collision_pair(
     // Cada agente recebe metade de uma correção parcial; a separação ocorre suavemente
     // ao longo de vários quadros, sem teletransportar entidades em aglomerações densas.
     let overlap = minimum_distance - distance;
-    let correction = direction * (overlap * 0.15);
+    let correction = direction * (overlap * response * 0.5);
     offsets[a] -= correction;
     offsets[b] += correction;
 }
@@ -507,9 +512,14 @@ impl ZombieSimulation {
         let first_grid_build = grid_started.elapsed();
 
         let collision_started = std::time::Instant::now();
+        let frame_scale = (delta_seconds.max(0.0) * 60.0).clamp(0.0, 4.0);
+        let collision_response =
+            1.0 - (1.0 - COLLISION_RESPONSE_PER_60HZ_FRAME).powf(frame_scale);
+        let max_collision_push = MAX_COLLISION_PUSH_SPEED * delta_seconds.max(0.0);
         let collision_stats = self.spatial_grid.accumulate_collision_offsets(
             &self.zombies,
             &mut self.collision_offsets,
+            collision_response,
         );
         for (zombie, offset) in self
             .zombies
@@ -517,8 +527,8 @@ impl ZombieSimulation {
             .zip(self.collision_offsets.iter_mut())
         {
             let push_length = offset.length();
-            if push_length > MAX_COLLISION_PUSH_PER_FRAME {
-                *offset *= MAX_COLLISION_PUSH_PER_FRAME / push_length;
+            if push_length > max_collision_push && push_length > 0.0 {
+                *offset *= max_collision_push / push_length;
             }
             zombie.position.x += offset.x;
             zombie.position.z += offset.y;
@@ -664,6 +674,7 @@ mod tests {
         let stats = simulation.spatial_grid.accumulate_collision_offsets(
             &simulation.zombies,
             &mut simulation.collision_offsets,
+            COLLISION_RESPONSE_PER_60HZ_FRAME,
         );
         for (zombie, offset) in simulation
             .zombies

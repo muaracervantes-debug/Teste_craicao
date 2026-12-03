@@ -24,6 +24,10 @@ impl Default for OrbitCamera {
 }
 
 impl OrbitCamera {
+    pub fn target(&self) -> Vec3 {
+        self.target
+    }
+
     pub fn update(&mut self, input: &InputState, delta_seconds: f32) {
         let mut direction = Vec3::ZERO;
 

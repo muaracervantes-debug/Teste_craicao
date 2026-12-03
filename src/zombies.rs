@@ -193,7 +193,10 @@ impl ZombieSimulation {
             zombies,
             flow_field,
             flow_refresh: Duration::ZERO,
-            last_target_cell: (i32::MIN, i32::MIN),
+            last_target_cell: (
+                (target.x / GRID_SPACING).floor() as i32,
+                (target.z / GRID_SPACING).floor() as i32,
+            ),
         }
     }
 

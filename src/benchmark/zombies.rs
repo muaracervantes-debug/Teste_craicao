@@ -569,9 +569,15 @@ pub(super) fn run_crowd_comparison(repeats: usize, terrain: BenchmarkTerrain) ->
             let mut samples=Vec::with_capacity(repeats * CROWD_FRAMES); let mut grid_samples=Vec::with_capacity(repeats * CROWD_FRAMES); let mut solver_samples=Vec::with_capacity(repeats * CROWD_FRAMES); let mut candidates=Vec::with_capacity(repeats); let mut overlaps=Vec::with_capacity(repeats); let mut pressures=Vec::with_capacity(repeats); let mut walls=Vec::with_capacity(repeats); let mut memory=0; let mut iterations=0;
             for _ in 0..repeats {
                 let mut sim=ZombieSimulation::new_with_spawn_positions_and_grid_size(&world,config,Vec3::ZERO,&positions,1.0);
-                let started=Instant::now(); let mut last=Default::default(); let mut wall_events=0usize;
-                for _ in 0..CROWD_FRAMES { last=sim.update_collisions_with_solver_profiled(Some(&world),DT,solver); wall_events += last.obstacle_contacts; }
-                samples.push(started.elapsed()/CROWD_FRAMES as u32); candidates.push(last.candidate_pairs); overlaps.push(last.overlapping_pairs); pressures.push(last.pressure_pairs); walls.push(wall_events); memory=sim.estimated_memory_bytes(); iterations=last.solver_iterations;
+                let mut last=Default::default(); let mut wall_events=0usize;
+                for _ in 0..CROWD_FRAMES {
+                    last=sim.update_collisions_with_solver_profiled(Some(&world),DT,solver);
+                    grid_samples.push(last.spatial_grid_build);
+                    solver_samples.push(last.collision);
+                    samples.push(last.spatial_grid_build + last.collision);
+                    wall_events += last.obstacle_contacts;
+                }
+                candidates.push(last.candidate_pairs); overlaps.push(last.overlapping_pairs); pressures.push(last.pressure_pairs); walls.push(wall_events); memory=sim.estimated_memory_bytes(); iterations=last.solver_iterations;
             }
             writeln!(csv,"{count},{scenario},{},{repeats},{:.6},{:.6},{:.6},{:.6},{:.1},{:.1},{:.1},{:.1},{iterations},{memory}",solver.name(),median_ms(&grid_samples),median_ms(&solver_samples),median_ms(&samples),percentile_ms(&samples,95),median_usize(&candidates),median_usize(&overlaps),median_usize(&pressures),median_usize(&walls)).map_err(|e|format!("Erro ao escrever resultado: {e}"))?;
         }

@@ -3,14 +3,21 @@ use crate::{
     world::{BlockId, BlockPos, World, WorldConfig},
 };
 use glam::{Vec2, Vec3};
-use std::{cmp::Reverse, collections::BinaryHeap, f32::consts::TAU, time::Duration};
+use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    f32::consts::TAU,
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
 
 const GRID_SPACING: f32 = 4.0;
 const FLOW_REFRESH: Duration = Duration::from_millis(250);
 const ZOMBIE_SPEED: f32 = 3.0;
 const ZOMBIE_RADIUS: f32 = 0.42;
 const DISC_SEGMENTS: usize = 12;
-pub const MAX_ZOMBIES: usize = 10_000;
+pub pub const MAX_ZOMBIES: usize = 10_000;
+static NEXT_SPAWN_SEED: AtomicU32 = AtomicU32::new(0xA341_316C);
 const PLAYER_RADIUS: f32 = 0.62;
 
 #[derive(Clone, Copy, Debug)]
@@ -179,7 +186,8 @@ impl ZombieSimulation {
         let flow_field = FlowField::build(world, config, target);
         let mut zombies = Vec::with_capacity(count);
         let extent = ((config.chunk_radius * 2 + 1) * config.chunk_size) as f32 * 0.44;
-        let mut random = 0xA341_316C_u32;
+        // Cada recriação da população usa uma sequência diferente de posições.
+        let mut random = NEXT_SPAWN_SEED.fetch_add(0x9E37_79B9, Ordering::Relaxed);
 
         for index in 0..count {
             random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -363,6 +371,25 @@ mod tests {
         assert_eq!(vertices.len(), 10_000 * DISC_SEGMENTS * 3);
         assert!(simulation.estimated_memory_bytes() >= 10_000 * 16);
         assert!(simulation.flow_field_cell_count() > 0);
+    }
+
+    #[test]
+    fn rebuilding_population_spawns_zombies_at_new_positions() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 1,
+        };
+        let world = generate_world(config);
+        let target = Vec3::new(4.0, 1.0, 4.0);
+        let first = ZombieSimulation::new(&world, config, target, 8);
+        let second = ZombieSimulation::new(&world, config, target, 8);
+        let mut first_vertices = Vec::new();
+        let mut second_vertices = Vec::new();
+        first.build_vertices(&mut first_vertices);
+        second.build_vertices(&mut second_vertices);
+
+        assert_ne!(first_vertices, second_vertices);
     }
 
     #[test]

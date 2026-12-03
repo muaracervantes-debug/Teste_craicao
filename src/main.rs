@@ -35,6 +35,11 @@ fn main() {
                 | "--benchmark-multi-chunk-update"
                 | "--benchmark-parallel"
                 | "--benchmark-parallel-world"
+                | "--benchmark-terrain-profiles"
+                | "--benchmark-build-destroy"
+                | "--benchmark-streaming"
+                | "--benchmark-rendering"
+                | "--benchmark-stability"
                 | "--benchmark-memory"
                 | "--benchmark-gpu"
                 | "--benchmark-all"
@@ -59,6 +64,11 @@ fn main() {
             "--benchmark-multi-chunk-update" => benchmark::run_multi_chunk_update(repeats),
             "--benchmark-parallel" => benchmark::run_parallel(repeats),
             "--benchmark-parallel-world" => benchmark::run_parallel_world(repeats),
+            "--benchmark-terrain-profiles" => benchmark::run_terrain_profiles(repeats),
+            "--benchmark-build-destroy" => benchmark::run_build_destroy(repeats),
+            "--benchmark-streaming" => benchmark::run_streaming(repeats),
+            "--benchmark-rendering" => benchmark::run_rendering(repeats),
+            "--benchmark-stability" => benchmark::run_stability(),
             "--benchmark-memory" => benchmark::run_memory(repeats),
             "--benchmark-gpu" => benchmark::run_gpu(repeats),
             "--benchmark-all" => benchmark::run_all(repeats),

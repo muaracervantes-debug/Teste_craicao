@@ -55,8 +55,9 @@ impl Profile {
 }
 
 pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
-    let file = File::create("benchmark_terrain_profiles.csv")
-        .map_err(|error| format!("Não foi possível criar benchmark_terrain_profiles.csv: {error}"))?;
+    let file = File::create("benchmark_terrain_profiles.csv").map_err(|error| {
+        format!("Não foi possível criar benchmark_terrain_profiles.csv: {error}")
+    })?;
     let mut csv = BufWriter::new(file);
     let header = "profile,chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,total_chunks,mode,repeats,solid_blocks,meshing_median_ms,vertices,triangles,geometry_bytes";
     println!("{header}");
@@ -79,7 +80,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 shape.depth_blocks,
                 shape.height_blocks
             );
-            let (world, solid_blocks) = generate_profile_world(config, shape, profile, terrain.seed());
+            let (world, solid_blocks) =
+                generate_profile_world(config, shape, profile, terrain.seed());
 
             for mode in MODES {
                 let mut samples = Vec::with_capacity(repeats);
@@ -133,7 +135,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         }
     }
 
-    csv.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
+    csv.flush()
+        .map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
     eprintln!("[benchmark-terrain] resultados salvos em benchmark_terrain_profiles.csv");
     Ok(())
 }
@@ -181,7 +184,9 @@ fn generate_profile_world(
 fn is_solid(profile: Profile, x: i32, y: i32, z: i32, max_height: i32, seed: u32) -> bool {
     match profile {
         Profile::Flat => y < 16,
-        Profile::RollingHills => y < 12 + (hash3(x.div_euclid(3), 0, z.div_euclid(3), seed) % 45) as i32,
+        Profile::RollingHills => {
+            y < 12 + (hash3(x.div_euclid(3), 0, z.div_euclid(3), seed) % 45) as i32
+        },
         Profile::SteepRidges => {
             let distance = (x.rem_euclid(32) - 16).abs();
             let height = (62 - distance * 3 + (z.rem_euclid(16) / 4)).clamp(3, max_height);
@@ -201,12 +206,16 @@ fn is_solid(profile: Profile, x: i32, y: i32, z: i32, max_height: i32, seed: u32
             let chamber = dx * dx + dy * dy + dz * dz < 90;
             let tunnel = y > 5
                 && y < 46
-                && hash3(x.div_euclid(3), y.div_euclid(3), z.div_euclid(3), seed ^ 0xA53A) % 100 < 18;
+                && hash3(
+                    x.div_euclid(3),
+                    y.div_euclid(3),
+                    z.div_euclid(3),
+                    seed ^ 0xA53A,
+                ) % 100
+                    < 18;
             !chamber && !tunnel
         }
-        Profile::RandomBlocks => {
-            hash3(x, y, z, seed ^ 0x19C7) % 100 < 28
-        }
+        Profile::RandomBlocks => hash3(x, y, z, seed ^ 0x19C7) % 100 < 28,
         Profile::Checkerboard => (x + y + z).rem_euclid(2) == 0,
     }
 }
@@ -235,11 +244,13 @@ mod tests {
         let mut expected_solid = None;
 
         for chunk_size in CHUNK_SIZES {
-            let config = terrain.apply_config(WorldConfig {
-                chunk_size,
-                layer_height: 64,
-                chunk_radius: 1,
-            }).unwrap();
+            let config = terrain
+                .apply_config(WorldConfig {
+                    chunk_size,
+                    layer_height: 64,
+                    chunk_radius: 1,
+                })
+                .unwrap();
             let shape = terrain.world_shape(config).unwrap();
             let (world, solid) = generate_profile_world(config, shape, profile, terrain.seed());
             assert_eq!(world.chunk_count(), shape.total_chunks());
@@ -254,15 +265,18 @@ mod tests {
     #[test]
     fn terrain_profiles_produce_different_block_distributions() {
         let terrain = BenchmarkTerrain::new(TerrainMode::Flat, 2026, None);
-        let config = terrain.apply_config(WorldConfig {
-            chunk_size: 16,
-            layer_height: 64,
-            chunk_radius: 1,
-        }).unwrap();
+        let config = terrain
+            .apply_config(WorldConfig {
+                chunk_size: 16,
+                layer_height: 64,
+                chunk_radius: 1,
+            })
+            .unwrap();
         let shape = terrain.world_shape(config).unwrap();
         let flat = generate_profile_world(config, shape, Profile::Flat, terrain.seed()).1;
         let random = generate_profile_world(config, shape, Profile::RandomBlocks, terrain.seed()).1;
-        let checker = generate_profile_world(config, shape, Profile::Checkerboard, terrain.seed()).1;
+        let checker =
+            generate_profile_world(config, shape, Profile::Checkerboard, terrain.seed()).1;
         assert_ne!(flat, random);
         assert_ne!(random, checker);
     }

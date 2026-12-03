@@ -1,7 +1,7 @@
 use std::{
     fs::File,
     io::{BufWriter, Write},
-    sync::Barrier,
+    sync::{Arc, Barrier},
     thread,
     time::{Duration, Instant},
 };
@@ -228,10 +228,10 @@ fn generate_world_parallel(
     } else {
         let (batches, elapsed) = thread::scope(|scope| {
             let mut handles = Vec::with_capacity(worker_count);
-            let barrier = Barrier::new(worker_count + 1);
+            let barrier = Arc::new(Barrier::new(worker_count + 1));
 
             for worker_index in 0..worker_count {
-                let start_barrier = &barrier;
+                let start_barrier = Arc::clone(&barrier);
                 handles.push(scope.spawn(move || {
                     start_barrier.wait();
                     coordinates

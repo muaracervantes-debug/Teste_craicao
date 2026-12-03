@@ -8,8 +8,8 @@ mod rendering;
 mod stability;
 mod streaming;
 mod terrain_profiles;
-mod zombies;
 mod updates;
+mod zombies;
 
 use std::{
     fs::File,

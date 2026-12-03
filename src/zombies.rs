@@ -195,7 +195,7 @@ pub enum CollisionSolver {
     Hybrid { iterations: usize },
 }
 impl CollisionSolver {
-    pub const ALL: [Self; 4] = [Self::SoftRepulsion, Self::Pbd { iterations: 1 }, Self::Pressure, Self::Hybrid { iterations: 3 }];
+    pub const ALL: [Self; 6] = [Self::SoftRepulsion, Self::Pbd { iterations: 1 }, Self::Pbd { iterations: 4 }, Self::Pbd { iterations: 8 }, Self::Pressure, Self::Hybrid { iterations: 3 }];
     pub const fn name(self) -> &'static str {
         match self { Self::SoftRepulsion => "soft_repulsion", Self::Pbd { .. } => "pbd", Self::Pressure => "pressure", Self::Hybrid { .. } => "hybrid_pbd_pressure" }
     }
@@ -661,7 +661,7 @@ impl ZombieSimulation {
         let mut obstacle_contacts = 0;
         let iterations = match solver { CollisionSolver::Pbd { iterations } | CollisionSolver::Hybrid { iterations } => iterations.clamp(1, 8), _ => 1 };
         let frame_scale = (delta_seconds.max(0.0) * 60.0).clamp(0.0, 4.0);
-        let max_push = MAX_COLLISION_PUSH_SPEED * delta_seconds.max(0.0);
+        let max_push_per_iteration = MAX_COLLISION_PUSH_SPEED * delta_seconds.max(0.0) / iterations as f32;
 
         for _ in 0..iterations {
             let grid_started = std::time::Instant::now();
@@ -691,7 +691,7 @@ impl ZombieSimulation {
             }
             for (zombie, offset) in self.zombies.iter_mut().zip(&mut self.collision_offsets) {
                 let length = offset.length();
-                if length > max_push && length > 0.0 { *offset *= max_push / length; }
+                if length > max_push_per_iteration && length > 0.0 { *offset *= max_push_per_iteration / length; }
                 zombie.position.x += offset.x; zombie.position.z += offset.y;
                 if let Some(world) = world { if resolve_wall_collision(world, &mut zombie.position) { obstacle_contacts += 1; } }
                 zombie.position.y = self.flow_field.height_at(zombie.position.x, zombie.position.z);

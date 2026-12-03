@@ -47,11 +47,13 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
 
         let mut generation_baseline_ms = None;
         for threads in THREAD_COUNTS {
-            let mut samples = Vec::with_capacity(repeats);
+            let mut end_to_end_samples = Vec::with_capacity(repeats);
+            let mut phase_samples = Vec::with_capacity(repeats);
             for repeat in 0..repeats {
-                let started = Instant::now();
-                let world = generate_world_parallel(terrain, config, &coordinates, threads);
-                samples.push(started.elapsed());
+                let (world, end_to_end, phase) =
+                    generate_world_parallel(terrain, config, &coordinates, threads);
+                end_to_end_samples.push(end_to_end);
+                phase_samples.push(phase);
                 if world.chunk_count() != shape.total_chunks() {
                     return Err(format!(
                         "Geração paralela incompleta: esperado {} chunks, recebido {}.",
@@ -67,13 +69,13 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 );
             }
 
-            let elapsed = median(samples);
-            let elapsed_ms = elapsed.as_secs_f64() * 1000.0;
-            let baseline = generation_baseline_ms.unwrap_or(elapsed_ms);
-            let speedup = baseline / elapsed_ms.max(f64::EPSILON);
+            let end_to_end_ms = median(end_to_end_samples).as_secs_f64() * 1000.0;
+            let phase_ms = median(phase_samples).as_secs_f64() * 1000.0;
+            let baseline = generation_baseline_ms.unwrap_or(phase_ms);
+            let speedup = baseline / phase_ms.max(f64::EPSILON);
             let efficiency = speedup / threads as f64 * 100.0;
             if threads == 1 {
-                generation_baseline_ms = Some(elapsed_ms);
+                generation_baseline_ms = Some(phase_ms);
             }
 
             let row = format!(
@@ -91,8 +93,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 shape.total_chunks(),
                 repeats,
                 threads,
-                elapsed_ms,
-                elapsed_ms,
+                end_to_end_ms,
+                phase_ms,
                 baseline,
                 speedup,
                 efficiency
@@ -206,21 +208,28 @@ fn generate_world_parallel(
     config: WorldConfig,
     coordinates: &[ChunkCoord],
     requested_threads: usize,
-) -> World {
+) -> (World, Duration, Duration) {
     let worker_count = requested_threads.clamp(1, coordinates.len().max(1));
+    let end_to_end_started = Instant::now();
     let mut generated = Vec::with_capacity(coordinates.len());
 
-    if worker_count == 1 {
+    let phase_elapsed = if worker_count == 1 {
+        let phase_started = Instant::now();
         generated.extend(
             coordinates
                 .iter()
                 .map(|&coord| generate_chunk(config, coord, terrain.mode, terrain.seed())),
         );
+        phase_started.elapsed()
     } else {
-        let batches = thread::scope(|scope| {
+        let (batches, elapsed) = thread::scope(|scope| {
             let mut handles = Vec::with_capacity(worker_count);
+            let barrier = Barrier::new(worker_count + 1);
+
             for worker_index in 0..worker_count {
+                let start_barrier = &barrier;
                 handles.push(scope.spawn(move || {
+                    start_barrier.wait();
                     coordinates
                         .iter()
                         .skip(worker_index)
@@ -231,26 +240,33 @@ fn generate_world_parallel(
                         .collect::<Vec<Chunk>>()
                 }));
             }
-            handles
+
+            let phase_started = Instant::now();
+            barrier.wait();
+            let batches = handles
                 .into_iter()
                 .map(|handle| {
                     handle
                         .join()
                         .expect("Worker de geração paralela terminou com panic.")
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (batches, phase_started.elapsed())
         });
 
         for batch in batches {
             generated.extend(batch);
         }
-    }
+        elapsed
+    };
 
     let mut world = World::with_config(generated.len(), config);
     for chunk in generated {
         world.insert_chunk(chunk);
     }
-    world
+
+    let end_to_end_elapsed = end_to_end_started.elapsed();
+    (world, end_to_end_elapsed, phase_elapsed)
 }
 
 fn rebuild_meshes_parallel(
@@ -330,7 +346,7 @@ mod tests {
         let expected = terrain.generate_world(config).unwrap();
 
         for threads in THREAD_COUNTS {
-            let actual = generate_world_parallel(terrain, config, &coordinates, threads);
+            let (actual, _, _) = generate_world_parallel(terrain, config, &coordinates, threads);
             assert_eq!(actual.chunk_count(), expected.chunk_count());
 
             for chunk in expected.chunks() {

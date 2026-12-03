@@ -37,12 +37,10 @@ struct FlowField {
 impl FlowField {
     fn build(world: &World, config: WorldConfig, target: Vec3) -> Self {
         let world_side = ((config.chunk_radius * 2 + 1) * config.chunk_size) as f32;
-        let min_x = target.x.floor().div_euclid(config.chunk_size) as f32
-            * config.chunk_size as f32
-            - world_side * 0.5;
-        let min_z = target.z.floor().div_euclid(config.chunk_size) as f32
-            * config.chunk_size as f32
-            - world_side * 0.5;
+        let center_chunk_x = (target.x.floor() as i32).div_euclid(config.chunk_size);
+        let center_chunk_z = (target.z.floor() as i32).div_euclid(config.chunk_size);
+        let min_x = ((center_chunk_x - config.chunk_radius) * config.chunk_size) as f32;
+        let min_z = ((center_chunk_z - config.chunk_radius) * config.chunk_size) as f32;
         let width = (world_side / GRID_SPACING).ceil() as usize + 1;
         let height = width;
         let cell_count = width * height;

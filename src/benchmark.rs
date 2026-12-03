@@ -1,13 +1,13 @@
+mod build_destroy;
 mod gpu;
 mod memory;
 mod multi_update;
 mod parallel;
 mod parallel_world;
-mod terrain_profiles;
-mod build_destroy;
-mod streaming;
 mod rendering;
 mod stability;
+mod streaming;
+mod terrain_profiles;
 mod updates;
 
 use std::{
@@ -590,15 +590,20 @@ mod tests {
         let mut total_voxels = None;
 
         for chunk_size in [8, 16, 32] {
-            let config = terrain.apply_config(WorldConfig {
-                chunk_size,
-                layer_height: 4,
-                chunk_radius: 1,
-            }).unwrap();
+            let config = terrain
+                .apply_config(WorldConfig {
+                    chunk_size,
+                    layer_height: 4,
+                    chunk_radius: 1,
+                })
+                .unwrap();
             let shape = terrain.world_shape(config).unwrap();
             let world = terrain.generate_world(config).unwrap();
 
-            assert_eq!((shape.width_blocks, shape.depth_blocks, shape.height_blocks), (128, 128, 64));
+            assert_eq!(
+                (shape.width_blocks, shape.depth_blocks, shape.height_blocks),
+                (128, 128, 64)
+            );
             assert_eq!(shape.total_voxels(), 128 * 128 * 64);
             assert_eq!(
                 shape.total_chunks() as u64 * (chunk_size as u64).pow(3),

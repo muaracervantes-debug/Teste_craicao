@@ -547,3 +547,35 @@ pub(super) fn run_grid_comparison(
     Ok(())
 }
 
+
+/// Compara solvers de multidão e colisão com paredes em cenários reproduzíveis.
+pub(super) fn run_crowd_comparison(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
+    use crate::zombies::CollisionSolver;
+    const COUNTS: [usize; 3] = [100, 1_000, 10_000];
+    let config = terrain.apply_config(WorldConfig { chunk_size: 16, layer_height: 64, chunk_radius: 4 })?;
+    let file = File::create("benchmark_zombie_crowd.csv").map_err(|e| format!("Não foi possível criar benchmark_zombie_crowd.csv: {e}"))?;
+    let mut csv = BufWriter::new(file);
+    writeln!(csv, "zombie_count,scenario,solver,repeats,median_ms,p95_ms,candidate_pairs_median,remaining_overlaps_median,pressure_pairs_median,wall_contacts_median,iterations,simulation_memory_bytes").map_err(|e| format!("Erro ao escrever cabeçalho: {e}"))?;
+    for count in COUNTS { for scenario in ["dense_cluster", "wall_corridor"] {
+        let mut world = terrain.generate_world(config)?;
+        if scenario == "wall_corridor" { for z in -24..=24 { if !(-1..=1).contains(&z) { let _ = world.set_block(crate::world::BlockPos::new(0, 1, z), crate::world::BlockId::Wall); } } }
+        let positions: Vec<Vec3> = (0..count).map(|i| {
+            if scenario == "dense_cluster" { let angle=i as f32*2.399_963_1; let radius=1.5+((i*17)%100) as f32*0.018; Vec3::new(angle.cos()*radius,0.0,angle.sin()*radius) }
+            else { let fraction=(i as f32+0.5)/count.max(1) as f32; Vec3::new(-0.3+fraction*1.6,0.0,((i*37)%41) as f32-20.0) }
+        }).collect();
+        for solver in CollisionSolver::ALL {
+            eprintln!("[benchmark-zombie-crowd] cenário={scenario} zumbis={count} solver={}",solver.name());
+            let mut samples=Vec::with_capacity(repeats); let mut candidates=Vec::with_capacity(repeats); let mut overlaps=Vec::with_capacity(repeats); let mut pressures=Vec::with_capacity(repeats); let mut walls=Vec::with_capacity(repeats); let mut memory=0; let mut iterations=0;
+            for _ in 0..repeats {
+                let mut sim=ZombieSimulation::new_with_spawn_positions(&world,config,Vec3::ZERO,&positions);
+                let started=Instant::now(); let mut last=Default::default();
+                for _ in 0..FRAMES { last=sim.update_collisions_with_solver_profiled(Some(&world),DT,solver); }
+                samples.push(started.elapsed()/FRAMES as u32); candidates.push(last.candidate_pairs); overlaps.push(last.overlapping_pairs); pressures.push(last.pressure_pairs); walls.push(last.obstacle_contacts); memory=sim.estimated_memory_bytes(); iterations=last.solver_iterations;
+            }
+            writeln!(csv,"{count},{scenario},{},{repeats},{:.6},{:.6},{:.1},{:.1},{:.1},{:.1},{iterations},{memory}",solver.name(),median_ms(&samples),percentile_ms(&samples,95),median_usize(&candidates),median_usize(&overlaps),median_usize(&pressures),median_usize(&walls)).map_err(|e|format!("Erro ao escrever resultado: {e}"))?;
+        }
+    }}
+    csv.flush().map_err(|e|format!("Erro ao finalizar CSV: {e}"))?;
+    eprintln!("[benchmark-zombie-crowd] resultado salvo em benchmark_zombie_crowd.csv");
+    Ok(())
+}

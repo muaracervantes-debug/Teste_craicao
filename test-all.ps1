@@ -13,6 +13,11 @@ $CsvFiles = @(
     "benchmark_multi_chunk_update.csv",
     "benchmark_parallel_results.csv",
     "benchmark_parallel_world.csv",
+    "benchmark_terrain_profiles.csv",
+    "benchmark_build_destroy.csv",
+    "benchmark_streaming.csv",
+    "benchmark_stability.csv",
+    "benchmark_rendering.csv",
     "benchmark_memory.csv",
     "benchmark_gpu_update_results.csv"
 )
@@ -46,6 +51,31 @@ $BenchmarkSections = @(
         Key = "parallel_world_generation_and_remeshing"
         File = "benchmark_parallel_world.csv"
         Description = "Parallel chunk generation and CPU mesh reconstruction across worker counts."
+    },
+    @{
+        Key = "terrain_profiles"
+        File = "benchmark_terrain_profiles.csv"
+        Description = "CPU meshing across flat, rolling, steep, terraced, cave, random and checkerboard terrain geometries."
+    },
+    @{
+        Key = "build_destroy"
+        File = "benchmark_build_destroy.csv"
+        Description = "Block placement and removal, with walls contained in one chunk or crossing a chunk boundary."
+    },
+    @{
+        Key = "streaming"
+        File = "benchmark_streaming.csv"
+        Description = "Moving-region streaming using the production worker pool, recording requests, cancellations, stale results and backlog."
+    },
+    @{
+        Key = "stability"
+        File = "benchmark_stability.csv"
+        Description = "Sustained world regeneration, block edits and remeshing stress test with process-memory sampling."
+    },
+    @{
+        Key = "rendering"
+        File = "benchmark_rendering.csv"
+        Description = "Offscreen GPU terrain render-pass timing for several visible-region sizes and meshing algorithms."
     },
     @{
         Key = "ram_usage"
@@ -202,7 +232,12 @@ function Import-BenchmarkSection {
         }
     }
 
-    if (-not $ContainsSbgm) {
+    $RequiresMeshingAlgorithms = $Key -in @(
+        "full_meshing", "partial_update", "boundary_update", "multi_chunk_update",
+        "parallel_meshing", "parallel_world_generation_and_remeshing", "ram_usage",
+        "gpu_update", "terrain_profiles", "build_destroy", "rendering"
+    )
+    if ($RequiresMeshingAlgorithms -and -not $ContainsSbgm) {
         throw "A secao '$Key' nao contem resultados do SBGM: $FileName."
     }
 
@@ -329,7 +364,7 @@ try {
     }
 
     # Executa todos os benchmarks, inclusive RAM e GPU.
-    Invoke-CargoStep -Name "Todos os benchmarks (CPU, atualizacoes, paralelo, RAM e GPU)" -Arguments @(
+    Invoke-CargoStep -Name "Todos os benchmarks (CPU, terreno, edicao, streaming, estabilidade, paralelo, RAM e GPU)" -Arguments @(
         "run", "--release", "--", "--benchmark-all", "--repeats", $Repeats.ToString()
     )
 
@@ -345,7 +380,7 @@ try {
 
     $Report = [ordered]@{
         format = "teste_craicao_benchmark_report"
-        schema_version = 4
+        schema_version = 5
         generated_at_utc = [DateTime]::UtcNow.ToString("o")
         project = "Teste_craicao"
         repetitions = $Repeats
@@ -401,7 +436,7 @@ try {
     Write-Host ""
     Write-Host "RELATORIO UNICO GERADO E VALIDADO:" -ForegroundColor Green
     Write-Host $ReportPath -ForegroundColor Green
-    Write-Host "Todas as oito categorias estao separadas dentro de benchmark_report.json."
+    Write-Host "Todas as treze categorias estao separadas dentro de benchmark_report.json."
 }
 catch {
     Write-Host ""

@@ -353,7 +353,7 @@ A câmera mantém a região quadrada definida pelo raio ao seu redor. Chunks nov
 
 ## O que aparece na janela
 
-A configuração inicial gera 81 chunks (9 × 9), com 16 × 16 × 16 posições cada. O terreno inicial tem uma camada sólida. As bordas dos chunks são mostradas como uma grade 3D amarela, inclusive nas divisões de camadas verticais quando a altura do terreno exige mais de um chunk em Y.
+A configuração inicial gera 81 chunks (9 × 9), com 16 × 16 × 16 posições cada. O terreno inicial tem uma camada sólida. As bordas dos chunks são mostradas inicialmente como uma grade 3D amarela, inclusive nas divisões de camadas verticais quando a altura do terreno exige mais de um chunk em Y; essa visualização pode ser desativada no menu de pausa.
 
 ### Controles da câmera de inspeção
 

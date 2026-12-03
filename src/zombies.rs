@@ -1,0 +1,836 @@
+use crate::world::{BlockId, BlockPos, World, WorldConfig};
+use glam::{Vec2, Vec3};
+use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    f32::consts::TAU,
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
+
+const GRID_SPACING: f32 = 4.0;
+const SPATIAL_CELL_SIZE: f32 = 4.0;
+const FLOW_REFRESH: Duration = Duration::from_millis(250);
+const ZOMBIE_SPEED: f32 = 3.0;
+const ZOMBIE_RADIUS: f32 = 0.42;
+const COLLISION_RESPONSE_PER_60HZ_FRAME: f32 = 0.30;
+const MAX_COLLISION_PUSH_SPEED: f32 = 7.2;
+pub const MAX_ZOMBIES: usize = 10_000;
+static NEXT_SPAWN_SEED: AtomicU32 = AtomicU32::new(0xA341_316C);
+const PLAYER_RADIUS: f32 = 0.62;
+
+#[derive(Clone, Copy, Debug)]
+struct Zombie {
+    position: Vec3,
+    speed: f32,
+}
+
+struct FlowField {
+    min_x: f32,
+    min_z: f32,
+    width: usize,
+    height: usize,
+    surface_heights: Vec<f32>,
+    directions: Vec<Vec2>,
+}
+
+impl FlowField {
+    fn build(world: &World, config: WorldConfig, target: Vec3) -> Self {
+        let world_side = ((config.chunk_radius * 2 + 1) * config.chunk_size) as f32;
+        let center_chunk_x = (target.x.floor() as i32).div_euclid(config.chunk_size);
+        let center_chunk_z = (target.z.floor() as i32).div_euclid(config.chunk_size);
+        let min_x = ((center_chunk_x - config.chunk_radius) * config.chunk_size) as f32;
+        let min_z = ((center_chunk_z - config.chunk_radius) * config.chunk_size) as f32;
+        let width = (world_side / GRID_SPACING).ceil() as usize + 1;
+        let height = width;
+        let cell_count = width * height;
+
+        let mut surface_heights = vec![0.0; cell_count];
+        for z in 0..height {
+            for x in 0..width {
+                let world_x = (min_x + x as f32 * GRID_SPACING).floor() as i32;
+                let world_z = (min_z + z as f32 * GRID_SPACING).floor() as i32;
+                surface_heights[z * width + x] = surface_height(world, world_x, world_z);
+            }
+        }
+
+        let target_x = ((target.x - min_x) / GRID_SPACING)
+            .round()
+            .clamp(0.0, (width - 1) as f32) as usize;
+        let target_z = ((target.z - min_z) / GRID_SPACING)
+            .round()
+            .clamp(0.0, (height - 1) as f32) as usize;
+        let target_index = target_z * width + target_x;
+
+        let mut distances = vec![u32::MAX; cell_count];
+        let mut queue = BinaryHeap::new();
+        distances[target_index] = 0;
+        queue.push(Reverse((0_u32, target_index)));
+
+        const NEIGHBORS: [(isize, isize, u32); 8] = [
+            (-1, -1, 1414),
+            (0, -1, 1000),
+            (1, -1, 1414),
+            (-1, 0, 1000),
+            (1, 0, 1000),
+            (-1, 1, 1414),
+            (0, 1, 1000),
+            (1, 1, 1414),
+        ];
+
+        while let Some(Reverse((distance, index))) = queue.pop() {
+            if distance != distances[index] {
+                continue;
+            }
+            let x = (index % width) as isize;
+            let z = (index / width) as isize;
+            for (dx, dz, base_cost) in NEIGHBORS {
+                let nx = x + dx;
+                let nz = z + dz;
+                if nx < 0 || nz < 0 || nx >= width as isize || nz >= height as isize {
+                    continue;
+                }
+                let next = nz as usize * width + nx as usize;
+                let slope = (surface_heights[next] - surface_heights[index]).abs();
+                let slope_cost = (slope * 450.0).round() as u32;
+                let candidate = distance.saturating_add(base_cost + slope_cost);
+                if candidate < distances[next] {
+                    distances[next] = candidate;
+                    queue.push(Reverse((candidate, next)));
+                }
+            }
+        }
+
+        let mut directions = vec![Vec2::ZERO; cell_count];
+        for index in 0..cell_count {
+            if index == target_index || distances[index] == u32::MAX {
+                continue;
+            }
+            let x = (index % width) as isize;
+            let z = (index / width) as isize;
+            let mut best_distance = distances[index];
+            let mut best_direction = Vec2::ZERO;
+            for (dx, dz, _) in NEIGHBORS {
+                let nx = x + dx;
+                let nz = z + dz;
+                if nx < 0 || nz < 0 || nx >= width as isize || nz >= height as isize {
+                    continue;
+                }
+                let next = nz as usize * width + nx as usize;
+                if distances[next] < best_distance {
+                    best_distance = distances[next];
+                    best_direction = Vec2::new(dx as f32, dz as f32).normalize_or_zero();
+                }
+            }
+            directions[index] = best_direction;
+        }
+
+        Self {
+            min_x,
+            min_z,
+            width,
+            height,
+            surface_heights,
+            directions,
+        }
+    }
+
+    fn index_at(&self, x: f32, z: f32) -> usize {
+        let cell_x = ((x - self.min_x) / GRID_SPACING)
+            .round()
+            .clamp(0.0, (self.width - 1) as f32) as usize;
+        let cell_z = ((z - self.min_z) / GRID_SPACING)
+            .round()
+            .clamp(0.0, (self.height - 1) as f32) as usize;
+        cell_z * self.width + cell_x
+    }
+
+    fn direction_at(&self, x: f32, z: f32) -> Vec2 {
+        self.directions[self.index_at(x, z)]
+    }
+
+    fn height_at(&self, x: f32, z: f32) -> f32 {
+        self.surface_heights[self.index_at(x, z)] + 0.035
+    }
+}
+
+fn surface_height(world: &World, x: i32, z: i32) -> f32 {
+    for y in (0..world.layer_height()).rev() {
+        if world.get_block(BlockPos::new(x, y, z)) != BlockId::Air {
+            return y as f32 + 1.0;
+        }
+    }
+    0.0
+}
+
+/// Tempos separados para localizar o custo do campo vetorial e do movimento das entidades.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ZombieUpdateTimings {
+    pub flow_field_build: Duration,
+    pub movement: Duration,
+    pub spatial_grid_build: Duration,
+    pub collision: Duration,
+    pub collision_candidate_pairs: usize,
+    pub collision_overlapping_pairs: usize,
+}
+
+/// Métricas do estágio de colisão, que pode ser medido sem avançar a navegação.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ZombieCollisionTimings {
+    pub spatial_grid_build: Duration,
+    pub collision: Duration,
+    pub candidate_pairs: usize,
+    pub overlapping_pairs: usize,
+}
+
+/// Dados compactos de uma unidade enviados ao renderer como uma instância.
+/// O layout é composto por sete f32 contíguos e ocupa 28 bytes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ZombieRenderInstance {
+    pub center: [f32; 3],
+    pub radius: f32,
+    pub color: [f32; 3],
+}
+
+impl ZombieRenderInstance {
+    fn new(center: Vec3, radius: f32, color: [f32; 3]) -> Self {
+        Self {
+            center: center.to_array(),
+            radius,
+            color,
+        }
+    }
+}
+
+/// Grade uniforme 2D: células guardam índices no vetor contíguo de entidades.
+struct SpatialGrid {
+    min_x: f32,
+    min_z: f32,
+    width: usize,
+    height: usize,
+    cells: Vec<Vec<usize>>,
+}
+
+impl SpatialGrid {
+    fn new(flow: &FlowField) -> Self {
+        let width = (((flow.width.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE)
+            .ceil() as usize
+            + 1;
+        let height = (((flow.height.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE)
+            .ceil() as usize
+            + 1;
+
+        Self {
+            min_x: flow.min_x,
+            min_z: flow.min_z,
+            width,
+            height,
+            cells: (0..width * height).map(|_| Vec::new()).collect(),
+        }
+    }
+
+    fn reanchor(&mut self, flow: &FlowField) {
+        self.min_x = flow.min_x;
+        self.min_z = flow.min_z;
+    }
+
+    fn cell_coords(&self, x: f32, z: f32) -> (usize, usize) {
+        let cx = ((x - self.min_x) / SPATIAL_CELL_SIZE)
+            .floor()
+            .clamp(0.0, (self.width - 1) as f32) as usize;
+        let cz = ((z - self.min_z) / SPATIAL_CELL_SIZE)
+            .floor()
+            .clamp(0.0, (self.height - 1) as f32) as usize;
+        (cx, cz)
+    }
+
+    fn rebuild(&mut self, zombies: &[Zombie]) {
+        for cell in &mut self.cells {
+            cell.clear();
+        }
+        for (index, zombie) in zombies.iter().enumerate() {
+            let (x, z) = self.cell_coords(zombie.position.x, zombie.position.z);
+            self.cells[z * self.width + x].push(index);
+        }
+    }
+
+    fn count_nearby(&self, zombies: &[Zombie], position: Vec3, radius: f32) -> usize {
+        if radius <= 0.0 {
+            return 0;
+        }
+
+        let (min_x, min_z) = self.cell_coords(position.x - radius, position.z - radius);
+        let (max_x, max_z) = self.cell_coords(position.x + radius, position.z + radius);
+        let radius_squared = radius * radius;
+        let mut count = 0;
+
+        for z in min_z..=max_z {
+            for x in min_x..=max_x {
+                for &index in &self.cells[z * self.width + x] {
+                    let delta = zombies[index].position - position;
+                    if delta.x * delta.x + delta.z * delta.z <= radius_squared {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        count
+    }
+
+    /// Acumula repulsões entre pares próximos, processando cada par uma única vez.
+    fn accumulate_collision_offsets(
+        &self,
+        zombies: &[Zombie],
+        offsets: &mut [Vec2],
+        response: f32,
+    ) -> CollisionStats {
+        offsets.fill(Vec2::ZERO);
+        let mut stats = CollisionStats::default();
+
+        // O diâmetro atual (0,84) é menor que a célula (4,0), então
+        // pares em colisão só podem estar na mesma célula ou em uma das oito adjacentes.
+        const FORWARD_NEIGHBORS: [(isize, isize); 4] = [(1, -1), (0, 1), (1, 0), (1, 1)];
+        debug_assert!(ZOMBIE_RADIUS * 2.0 <= SPATIAL_CELL_SIZE);
+
+        for cell_z in 0..self.height {
+            for cell_x in 0..self.width {
+                let cell_index = cell_z * self.width + cell_x;
+                let current = &self.cells[cell_index];
+
+                // Pares dentro da própria célula.
+                for a in 0..current.len() {
+                    for b in (a + 1)..current.len() {
+                        accumulate_collision_pair(
+                            zombies, offsets, current[a], current[b], response, &mut stats,
+                        );
+                    }
+                }
+
+                // Metade orientada da vizinhança evita testar o mesmo par duas vezes.
+                for (dx, dz) in FORWARD_NEIGHBORS {
+                    let neighbor_x = cell_x as isize + dx;
+                    let neighbor_z = cell_z as isize + dz;
+                    if neighbor_x < 0
+                        || neighbor_z < 0
+                        || neighbor_x >= self.width as isize
+                        || neighbor_z >= self.height as isize
+                    {
+                        continue;
+                    }
+
+                    let neighbor_index = neighbor_z as usize * self.width + neighbor_x as usize;
+                    let neighbor = &self.cells[neighbor_index];
+                    for &a in current {
+                        for &b in neighbor {
+                            accumulate_collision_pair(zombies, offsets, a, b, response, &mut stats);
+                        }
+                    }
+                }
+            }
+        }
+
+        stats
+    }
+
+    fn memory_bytes(&self) -> usize {
+        self.cells.capacity() * std::mem::size_of::<Vec<usize>>()
+            + self
+                .cells
+                .iter()
+                .map(|cell| cell.capacity() * std::mem::size_of::<usize>())
+                .sum::<usize>()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct CollisionStats {
+    candidate_pairs: usize,
+    overlapping_pairs: usize,
+}
+
+fn accumulate_collision_pair(
+    zombies: &[Zombie],
+    offsets: &mut [Vec2],
+    a: usize,
+    b: usize,
+    response: f32,
+    stats: &mut CollisionStats,
+) {
+    stats.candidate_pairs += 1;
+
+    let position_a = zombies[a].position;
+    let position_b = zombies[b].position;
+    let delta = Vec2::new(position_b.x - position_a.x, position_b.z - position_a.z);
+    let distance_squared = delta.length_squared();
+    let minimum_distance = ZOMBIE_RADIUS * 2.0;
+
+    if distance_squared >= minimum_distance * minimum_distance {
+        return;
+    }
+
+    stats.overlapping_pairs += 1;
+
+    let (direction, distance) = if distance_squared > 1.0e-8 {
+        let distance = distance_squared.sqrt();
+        (delta / distance, distance)
+    } else {
+        // Evita NaN e escolhe uma direção determinística quando os centros coincidem.
+        let direction = match (a.wrapping_mul(31).wrapping_add(b)) & 3 {
+            0 => Vec2::X,
+            1 => -Vec2::X,
+            2 => Vec2::Y,
+            _ => -Vec2::Y,
+        };
+        (direction, 0.0)
+    };
+
+    // Cada agente recebe metade de uma correção parcial; a separação ocorre suavemente
+    // ao longo de vários quadros, sem teletransportar entidades em aglomerações densas.
+    let overlap = minimum_distance - distance;
+    let correction = direction * (overlap * response * 0.5);
+    offsets[a] -= correction;
+    offsets[b] += correction;
+}
+
+/// Simulação compacta: os zumbis compartilham um único campo vetorial.
+/// Não há pathfinding individual, colisões com obstáculos ou alocação por entidade na GPU.
+pub struct ZombieSimulation {
+    zombies: Vec<Zombie>,
+    flow_field: FlowField,
+    flow_refresh: Duration,
+    last_target_cell: (i32, i32),
+    spatial_grid: SpatialGrid,
+    collision_offsets: Vec<Vec2>,
+}
+
+impl ZombieSimulation {
+    pub fn new(world: &World, config: WorldConfig, target: Vec3, count: usize) -> Self {
+        let count = count.min(MAX_ZOMBIES);
+        let flow_field = FlowField::build(world, config, target);
+        let mut zombies = Vec::with_capacity(count);
+        let extent = ((config.chunk_radius * 2 + 1) * config.chunk_size) as f32 * 0.44;
+        // Cada recriação da população usa uma sequência diferente de posições.
+        let mut random = NEXT_SPAWN_SEED.fetch_add(0x9E37_79B9, Ordering::Relaxed);
+
+        for index in 0..count {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let angle = (random as f32 / u32::MAX as f32) * TAU;
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let radial = extent * (0.55 + (random as f32 / u32::MAX as f32) * 0.4);
+            let x = target.x + angle.cos() * radial;
+            let z = target.z + angle.sin() * radial;
+            let speed_variation = 0.85 + (index % 31) as f32 / 100.0;
+            let y = flow_field.height_at(x, z);
+            zombies.push(Zombie {
+                position: Vec3::new(x, y, z),
+                speed: ZOMBIE_SPEED * speed_variation,
+            });
+        }
+
+        Self::from_parts(flow_field, zombies, target)
+    }
+
+    /// Cria uma população nas posições informadas, limitado ao teto global de entidades.
+    /// É usado pelos benchmarks para montar distribuições espaciais determinísticas.
+    pub fn new_with_spawn_positions(
+        world: &World,
+        config: WorldConfig,
+        target: Vec3,
+        positions: &[Vec3],
+    ) -> Self {
+        let flow_field = FlowField::build(world, config, target);
+        let zombies = positions
+            .iter()
+            .take(MAX_ZOMBIES)
+            .enumerate()
+            .map(|(index, position)| Zombie {
+                position: Vec3::new(
+                    position.x,
+                    flow_field.height_at(position.x, position.z),
+                    position.z,
+                ),
+                speed: ZOMBIE_SPEED * (0.85 + (index % 31) as f32 / 100.0),
+            })
+            .collect();
+
+        Self::from_parts(flow_field, zombies, target)
+    }
+
+    fn from_parts(flow_field: FlowField, zombies: Vec<Zombie>, target: Vec3) -> Self {
+        let mut spatial_grid = SpatialGrid::new(&flow_field);
+        spatial_grid.rebuild(&zombies);
+        let collision_offsets = vec![Vec2::ZERO; zombies.len()];
+
+        Self {
+            zombies,
+            spatial_grid,
+            collision_offsets,
+            flow_field,
+            flow_refresh: Duration::ZERO,
+            last_target_cell: (
+                (target.x / GRID_SPACING).floor() as i32,
+                (target.z / GRID_SPACING).floor() as i32,
+            ),
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.zombies.len()
+    }
+
+    pub fn update(&mut self, world: &World, config: WorldConfig, target: Vec3, delta_seconds: f32) {
+        let _ = self.update_profiled(world, config, target, delta_seconds);
+    }
+
+    /// Atualiza o campo compartilhado quando necessário e move todas as entidades.
+    /// A instrumentação é reutilizada pelo benchmark para separar os dois custos.
+    pub fn update_profiled(
+        &mut self,
+        world: &World,
+        config: WorldConfig,
+        target: Vec3,
+        delta_seconds: f32,
+    ) -> ZombieUpdateTimings {
+        self.flow_refresh = self
+            .flow_refresh
+            .saturating_add(Duration::from_secs_f32(delta_seconds.max(0.0)));
+        let target_cell = (
+            (target.x / GRID_SPACING).floor() as i32,
+            (target.z / GRID_SPACING).floor() as i32,
+        );
+
+        let flow_field_build =
+            if self.flow_refresh >= FLOW_REFRESH || target_cell != self.last_target_cell {
+                let started = std::time::Instant::now();
+                self.flow_field = FlowField::build(world, config, target);
+                self.spatial_grid.reanchor(&self.flow_field);
+                self.flow_refresh = Duration::ZERO;
+                self.last_target_cell = target_cell;
+                started.elapsed()
+            } else {
+                Duration::ZERO
+            };
+
+        let movement_started = std::time::Instant::now();
+        for zombie in &mut self.zombies {
+            let direction = self
+                .flow_field
+                .direction_at(zombie.position.x, zombie.position.z);
+            zombie.position.x += direction.x * zombie.speed * delta_seconds;
+            zombie.position.z += direction.y * zombie.speed * delta_seconds;
+            zombie.position.y = self
+                .flow_field
+                .height_at(zombie.position.x, zombie.position.z);
+        }
+
+        let movement = movement_started.elapsed();
+
+        let collision_timings = self.update_collisions_profiled(delta_seconds);
+
+        ZombieUpdateTimings {
+            flow_field_build,
+            movement,
+            spatial_grid_build: collision_timings.spatial_grid_build,
+            collision: collision_timings.collision,
+            collision_candidate_pairs: collision_timings.candidate_pairs,
+            collision_overlapping_pairs: collision_timings.overlapping_pairs,
+        }
+    }
+
+    /// Executa somente o estágio de colisão, sem mover os agentes pelo Flow Field.
+    /// Permite isolar distribuições de teste sem alterar as regras de navegação.
+    pub fn update_collisions_profiled(&mut self, delta_seconds: f32) -> ZombieCollisionTimings {
+        let grid_started = std::time::Instant::now();
+        self.spatial_grid.rebuild(&self.zombies);
+        let first_grid_build = grid_started.elapsed();
+
+        let collision_started = std::time::Instant::now();
+        let frame_scale = (delta_seconds.max(0.0) * 60.0).clamp(0.0, 4.0);
+        let collision_response = 1.0 - (1.0 - COLLISION_RESPONSE_PER_60HZ_FRAME).powf(frame_scale);
+        let max_collision_push = MAX_COLLISION_PUSH_SPEED * delta_seconds.max(0.0);
+        let collision_stats = self.spatial_grid.accumulate_collision_offsets(
+            &self.zombies,
+            &mut self.collision_offsets,
+            collision_response,
+        );
+        for (zombie, offset) in self
+            .zombies
+            .iter_mut()
+            .zip(self.collision_offsets.iter_mut())
+        {
+            let push_length = offset.length();
+            if push_length > max_collision_push && push_length > 0.0 {
+                *offset *= max_collision_push / push_length;
+            }
+            zombie.position.x += offset.x;
+            zombie.position.z += offset.y;
+            zombie.position.y = self
+                .flow_field
+                .height_at(zombie.position.x, zombie.position.z);
+            *offset = Vec2::ZERO;
+        }
+        let collision = collision_started.elapsed();
+
+        // Mantém a grade sincronizada com as posições corrigidas para consultas externas.
+        let final_grid_started = std::time::Instant::now();
+        self.spatial_grid.rebuild(&self.zombies);
+        let spatial_grid_build = first_grid_build + final_grid_started.elapsed();
+
+        ZombieCollisionTimings {
+            spatial_grid_build,
+            collision,
+            candidate_pairs: collision_stats.candidate_pairs,
+            overlapping_pairs: collision_stats.overlapping_pairs,
+        }
+    }
+
+    /// Memória aproximada das entidades, sem metadados do alocador.
+    pub fn entity_memory_bytes(&self) -> usize {
+        self.zombies.capacity() * std::mem::size_of::<Zombie>()
+    }
+
+    /// Memória aproximada dos vetores do Flow Field, sem metadados do alocador.
+    pub fn flow_field_memory_bytes(&self) -> usize {
+        self.flow_field.surface_heights.capacity() * std::mem::size_of::<f32>()
+            + self.flow_field.directions.capacity() * std::mem::size_of::<Vec2>()
+    }
+
+    /// Memória aproximada dos dados próprios da simulação, sem o alocador.
+    pub fn estimated_memory_bytes(&self) -> usize {
+        self.entity_memory_bytes()
+            + self.flow_field_memory_bytes()
+            + self.spatial_grid.memory_bytes()
+            + self.collision_offsets.capacity() * std::mem::size_of::<Vec2>()
+    }
+
+    pub fn flow_field_cell_count(&self) -> usize {
+        self.flow_field.directions.len()
+    }
+
+    pub fn count_nearby(&self, position: Vec3, radius: f32) -> usize {
+        self.spatial_grid
+            .count_nearby(&self.zombies, position, radius)
+    }
+
+    /// Monta um registro compacto por entidade; a geometria do quad é gerada pela GPU.
+    pub fn build_render_instances(&self, output: &mut Vec<ZombieRenderInstance>) {
+        output.clear();
+        output.reserve(self.zombies.len());
+        let green = [0.12, 0.88, 0.18];
+
+        output.extend(
+            self.zombies
+                .iter()
+                .map(|zombie| ZombieRenderInstance::new(zombie.position, ZOMBIE_RADIUS, green)),
+        );
+    }
+}
+
+/// Acrescenta o marcador azul-escuro do jogador ao mesmo lote de instâncias.
+pub fn append_player_instance(world: &World, target: Vec3, output: &mut Vec<ZombieRenderInstance>) {
+    let x = target.x.floor() as i32;
+    let z = target.z.floor() as i32;
+    let center = Vec3::new(target.x, surface_height(world, x, z) + 0.06, target.z);
+    output.push(ZombieRenderInstance::new(
+        center,
+        PLAYER_RADIUS,
+        [0.025, 0.055, 0.22],
+    ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::generate_world;
+
+    #[test]
+    fn flow_field_points_toward_its_target() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 2,
+        };
+        let world = generate_world(config);
+        let target = Vec3::new(4.0, 1.0, 4.0);
+        let field = FlowField::build(&world, config, target);
+        let direction = field.direction_at(20.0, 20.0);
+
+        assert!(direction.length_squared() > 0.9);
+        assert!(direction.x < 0.0);
+        assert!(direction.y < 0.0);
+    }
+
+    #[test]
+    fn zombie_count_supports_ten_thousand_entities_and_compact_instances() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 1,
+        };
+        let world = generate_world(config);
+        let mut simulation =
+            ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 10_000);
+        let mut instances = Vec::new();
+        simulation.build_render_instances(&mut instances);
+
+        assert_eq!(simulation.count(), 10_000);
+        assert_eq!(instances.len(), 10_000);
+        assert_eq!(std::mem::size_of::<ZombieRenderInstance>(), 28);
+        assert_eq!(
+            instances.len() * std::mem::size_of::<ZombieRenderInstance>(),
+            280_000
+        );
+        assert!(simulation.estimated_memory_bytes() >= 10_000 * 16);
+        assert!(simulation.flow_field_cell_count() > 0);
+        assert_eq!(simulation.count_nearby(Vec3::ZERO, 100_000.0), 10_000);
+    }
+
+    #[test]
+    fn custom_spawn_positions_are_used_and_limited() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 2,
+        };
+        let world = generate_world(config);
+        let positions = [Vec3::new(2.0, 99.0, 3.0), Vec3::new(8.0, 99.0, 9.0)];
+        let simulation =
+            ZombieSimulation::new_with_spawn_positions(&world, config, Vec3::ZERO, &positions);
+
+        assert_eq!(simulation.count(), 2);
+        assert_eq!(simulation.zombies[0].position.x, 2.0);
+        assert_eq!(simulation.zombies[0].position.z, 3.0);
+        assert_ne!(simulation.zombies[0].position.y, 99.0);
+        assert_eq!(simulation.zombies[1].position.x, 8.0);
+    }
+
+    #[test]
+    fn circle_collision_pushes_overlapping_zombies_apart_smoothly() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 2,
+        };
+        let world = generate_world(config);
+        let mut simulation = ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 2);
+
+        simulation.zombies[0].position = Vec3::new(3.9, 1.0, 2.0);
+        simulation.zombies[1].position = Vec3::new(4.1, 1.0, 2.0);
+        simulation.spatial_grid.rebuild(&simulation.zombies);
+
+        let before = simulation.zombies[1].position.x - simulation.zombies[0].position.x;
+        let stats = simulation.spatial_grid.accumulate_collision_offsets(
+            &simulation.zombies,
+            &mut simulation.collision_offsets,
+            COLLISION_RESPONSE_PER_60HZ_FRAME,
+        );
+        for (zombie, offset) in simulation
+            .zombies
+            .iter_mut()
+            .zip(simulation.collision_offsets.iter_mut())
+        {
+            zombie.position.x += offset.x;
+            zombie.position.z += offset.y;
+            *offset = Vec2::ZERO;
+        }
+        let after = simulation.zombies[1].position.x - simulation.zombies[0].position.x;
+
+        assert_eq!(stats.candidate_pairs, 1);
+        assert_eq!(stats.overlapping_pairs, 1);
+        assert!(after > before);
+        assert!(after < ZOMBIE_RADIUS * 2.0);
+    }
+
+    #[test]
+    fn coincident_zombies_receive_finite_opposite_pushes() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 2,
+        };
+        let world = generate_world(config);
+        let mut simulation = ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 2);
+
+        simulation.zombies[0].position = Vec3::new(2.0, 1.0, 2.0);
+        simulation.zombies[1].position = Vec3::new(2.0, 1.0, 2.0);
+        simulation.spatial_grid.rebuild(&simulation.zombies);
+
+        let stats = simulation.spatial_grid.accumulate_collision_offsets(
+            &simulation.zombies,
+            &mut simulation.collision_offsets,
+            COLLISION_RESPONSE_PER_60HZ_FRAME,
+        );
+
+        assert_eq!(stats.overlapping_pairs, 1);
+        assert!(simulation.collision_offsets[0].is_finite());
+        assert!(simulation.collision_offsets[1].is_finite());
+        assert_eq!(
+            simulation.collision_offsets[0] + simulation.collision_offsets[1],
+            Vec2::ZERO
+        );
+    }
+
+    #[test]
+    fn spatial_grid_matches_exact_radius_scan() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 2,
+        };
+        let world = generate_world(config);
+        let simulation = ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 100);
+        let position = Vec3::new(4.0, 0.0, 4.0);
+        let expected = simulation
+            .zombies
+            .iter()
+            .filter(|zombie| {
+                let dx = zombie.position.x - position.x;
+                let dz = zombie.position.z - position.z;
+                dx * dx + dz * dz <= 64.0
+            })
+            .count();
+        assert_eq!(simulation.count_nearby(position, 8.0), expected);
+        assert_eq!(simulation.count_nearby(position, 0.0), 0);
+    }
+
+    #[test]
+    fn rebuilding_population_spawns_zombies_at_new_positions() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 1,
+        };
+        let world = generate_world(config);
+        let target = Vec3::new(4.0, 1.0, 4.0);
+        let first = ZombieSimulation::new(&world, config, target, 8);
+        let second = ZombieSimulation::new(&world, config, target, 8);
+        let mut first_instances = Vec::new();
+        let mut second_instances = Vec::new();
+        first.build_render_instances(&mut first_instances);
+        second.build_render_instances(&mut second_instances);
+
+        assert!(
+            first_instances
+                .iter()
+                .zip(&second_instances)
+                .any(|(first, second)| first.center != second.center)
+        );
+    }
+
+    #[test]
+    fn player_marker_is_appended_as_a_dark_blue_instance() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 1,
+        };
+        let world = generate_world(config);
+        let mut instances = Vec::new();
+        append_player_instance(&world, Vec3::new(4.0, 1.0, 4.0), &mut instances);
+
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0].radius, PLAYER_RADIUS);
+        assert_eq!(instances[0].color, [0.025, 0.055, 0.22]);
+    }
+}

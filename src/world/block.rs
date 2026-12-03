@@ -12,4 +12,13 @@ impl BlockId {
     pub const fn is_solid(self) -> bool {
         !matches!(self, Self::Air)
     }
+
+    #[inline]
+    pub const fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Air),
+            1 => Some(Self::Ground),
+            _ => None,
+        }
+    }
 }

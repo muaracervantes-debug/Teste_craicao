@@ -151,20 +151,28 @@ fn select_edits(world: &World, chunk_size: i32) -> Vec<ChunkEdit> {
         .collect();
     coords.sort_unstable_by_key(|coord| (coord.x, coord.z));
 
-    let mut selected = Vec::with_capacity(EDITED_CHUNKS_PER_BATCH);
-    let mut selected_coords = Vec::with_capacity(EDITED_CHUNKS_PER_BATCH);
+    let mut x_coordinates: Vec<i32> = coords.iter().map(|coord| coord.x).collect();
+    x_coordinates.sort_unstable();
+    x_coordinates.dedup();
 
-    // Amostra chunks distribuídos pela ordenação espacial, em vez de concentrar
-    // todas as edições em uma única região do mundo.
-    for sample_index in 0..EDITED_CHUNKS_PER_BATCH {
-        let coord_index = sample_index * coords.len() / EDITED_CHUNKS_PER_BATCH;
-        let coord = coords[coord_index];
-        if selected_coords.contains(&coord) {
-            continue;
-        }
-        if let Some(position) = find_interior_ground_block(world, coord, chunk_size) {
-            selected_coords.push(coord);
-            selected.push(ChunkEdit { coord, position });
+    let mut z_coordinates: Vec<i32> = coords.iter().map(|coord| coord.z).collect();
+    z_coordinates.sort_unstable();
+    z_coordinates.dedup();
+
+    let mut selected = Vec::with_capacity(EDITED_CHUNKS_PER_BATCH);
+
+    // Seleciona uma grade 4x4 de chunks distribuída por toda a região horizontal.
+    for x_index in 0..4 {
+        for z_index in 0..4 {
+            let x = x_coordinates[x_index * (x_coordinates.len() - 1) / 3];
+            let z = z_coordinates[z_index * (z_coordinates.len() - 1) / 3];
+            let Some(&coord) = coords.iter().find(|coord| coord.x == x && coord.z == z) else {
+                continue;
+            };
+
+            if let Some(position) = find_interior_ground_block(world, coord, chunk_size) {
+                selected.push(ChunkEdit { coord, position });
+            }
         }
     }
 

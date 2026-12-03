@@ -62,6 +62,7 @@ pub struct Renderer {
     border_buffer: Option<wgpu::Buffer>,
     border_vertex_count: u32,
     border_memory_bytes: usize,
+    show_chunk_borders: bool,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     depth: DepthTarget,
@@ -210,6 +211,7 @@ impl Renderer {
             border_buffer: None,
             border_vertex_count: 0,
             border_memory_bytes: 0,
+            show_chunk_borders: true,
             camera_buffer,
             camera_bind_group,
             depth: DepthTarget::new(device, width, height),
@@ -279,7 +281,7 @@ impl Renderer {
         queue: &wgpu::Queue,
         vertices: &[Vertex],
     ) {
-        const MAX_VERTICES: usize = 5_000 * 12 * 3;
+        const MAX_VERTICES: usize = 10_000 * 12 * 3 + 12 * 3;
         let count = vertices.len().min(MAX_VERTICES);
 
         if count > self.zombie_buffer_capacity_vertices {
@@ -314,6 +316,14 @@ impl Renderer {
                 .gpu_memory_bytes
                 .saturating_sub(chunk.vertex_bytes + chunk.index_bytes);
         }
+    }
+
+    pub fn set_chunk_borders_visible(&mut self, visible: bool) {
+        self.show_chunk_borders = visible;
+    }
+
+    pub fn zombie_buffer_capacity_bytes(&self) -> usize {
+        self.zombie_buffer_bytes
     }
 
     /// Gera e envia uma grade 3D única para delimitar os volumes dos chunks.
@@ -425,6 +435,12 @@ impl Renderer {
                     .set_index_buffer(chunk.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
             }
+            if self.zombie_vertex_count > 0 {
+                render_pass.set_pipeline(&self.pipeline);
+                render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                render_pass.set_vertex_buffer(0, self.zombie_buffer.slice(..));
+                render_pass.draw(0..self.zombie_vertex_count, 0..1);
+            }
         }
 
         queue.submit([encoder.finish()])
@@ -499,7 +515,7 @@ impl Renderer {
                 render_pass.draw(0..self.zombie_vertex_count, 0..1);
             }
 
-            if let Some(border_buffer) = &self.border_buffer {
+            if self.show_chunk_borders && let Some(border_buffer) = &self.border_buffer {
                 render_pass.set_pipeline(&self.border_pipeline);
                 render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
                 render_pass.set_vertex_buffer(0, border_buffer.slice(..));

@@ -29,7 +29,7 @@ use crate::{
         ChunkCoord, ChunkStore, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig,
         WorldSettingsSnapshot, generate_chunk, load_world_settings, save_world_settings,
     },
-    zombies::{append_player_disc, ZombieSimulation, MAX_ZOMBIES},
+    zombies::{MAX_ZOMBIES, ZombieSimulation, append_player_disc},
 };
 
 const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -615,7 +615,10 @@ impl State {
 
     fn open_menu(&mut self) {
         self.input.clear();
-        self.menu = Some(WorldSettingsMenu::from_config(self.config, self.zombies.count()));
+        self.menu = Some(WorldSettingsMenu::from_config(
+            self.config,
+            self.zombies.count(),
+        ));
         self.last_frame = Instant::now();
         logging::info("Simulacao pausada; menu de configuracao aberto.");
     }
@@ -664,10 +667,15 @@ impl State {
             }
             Some(MenuTarget::ToggleGrid) => {
                 self.show_chunk_grid = !self.show_chunk_grid;
-                self.renderer.set_chunk_borders_visible(self.show_chunk_grid);
+                self.renderer
+                    .set_chunk_borders_visible(self.show_chunk_grid);
                 logging::info(format!(
                     "Grade de chunks {}.",
-                    if self.show_chunk_grid { "ativada" } else { "desativada" }
+                    if self.show_chunk_grid {
+                        "ativada"
+                    } else {
+                        "desativada"
+                    }
                 ));
             }
             Some(MenuTarget::Apply) => self.apply_menu_settings(),
@@ -772,7 +780,8 @@ impl State {
             let borders_started = Instant::now();
             self.renderer
                 .set_chunk_borders(&self.device, config, self.stream_center);
-            self.renderer.set_chunk_borders_visible(self.show_chunk_grid);
+            self.renderer
+                .set_chunk_borders_visible(self.show_chunk_grid);
             let borders_time = borders_started.elapsed();
             self.config = config;
             self.save_world_settings();
@@ -795,12 +804,8 @@ impl State {
 
         if world_changed || zombies_changed {
             let spawn_started = Instant::now();
-            self.zombies = ZombieSimulation::new(
-                &self.world,
-                self.config,
-                self.camera.target(),
-                zombie_count,
-            );
+            self.zombies =
+                ZombieSimulation::new(&self.world, self.config, self.camera.target(), zombie_count);
             self.zombie_vertices = Vec::with_capacity(zombie_count * 36 + 36);
             self.zombies.build_vertices(&mut self.zombie_vertices);
             append_player_disc(&self.world, self.camera.target(), &mut self.zombie_vertices);

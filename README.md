@@ -43,6 +43,20 @@ Os zumbis usam colisão círculo-círculo no plano XZ. A grade espacial selecion
 
 O comando `cargo run --release -- --benchmark-zombies --repeats 5` executa três distribuições com 100, 1.000 e 10.000 zumbis: `distributed_map` espalha os agentes em uma grade uniforme por toda a região; `shared_destination` coloca a população em um anel e simula todos seguindo o mesmo alvo central; `narrow_passage` concentra os agentes em uma faixa sintética de 0,6 bloco de largura. O teste de passagem estreita mede uma configuração espacial de pressão; não simula paredes nem pathfinding por corredor, pois esses sistemas ainda não fazem parte desta etapa. Para distribuições estáticas, cada amostra recria a mesma posição inicial antes de medir uma resolução de colisão; no cenário de destino compartilhado, a população avança por 30 quadros. O CSV contém o nome do cenário, quantidade de amostras de colisão, pares candidatos/sobrepostos, tempo de reconstrução da grade, tempo da colisão, além das medidas de upload e renderização offscreen. Cada cenário gera uma linha por tamanho de população.
 
+### Comparação de tamanhos da grade espacial
+
+Para descobrir se células menores reduzem candidatos sem tornar a reconstrução da grade cara demais, execute:
+
+```powershell
+cargo run --release -- --benchmark-zombie-grid --repeats 10
+```
+
+O teste compara células de **0,5; 0,84; 1; 2 e 4 blocos** nos três cenários anteriores e nas populações de 100, 1.000 e 10.000 agentes. O resultado é salvo em `benchmark_zombie_grid.csv`. Cada amostra começa com as mesmas posições determinísticas e mede a reconstrução da grade, a resolução de colisões, os pares candidatos, os pares realmente sobrepostos e a memória estimada da simulação.
+
+A busca de vizinhos adapta seu raio ao tamanho da célula: quando a célula é menor que o diâmetro do zumbi, mais anéis de células são consultados. Isso é necessário para não perder colisões entre agentes separados por mais de uma célula. Um teste automatizado compara a quantidade de pares sobrepostos com uma varredura exata de todos os pares para os cinco tamanhos.
+
+Esse benchmark isola a grade e a colisão; não mede movimento, Flow Field, paredes ou renderização. Não altere o tamanho padrão usado pelo jogo com base em uma única execução: compare os CSVs em Release, nas mesmas condições, e escolha considerando tempo, p95, quantidade de candidatos e memória.
+
 ### Benchmark dedicado de zumbis
 
 ```powershell

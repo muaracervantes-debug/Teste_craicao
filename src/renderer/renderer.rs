@@ -372,10 +372,8 @@ impl Renderer {
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
             for chunk in self.chunks.values() {
                 render_pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
-                render_pass.set_index_buffer(
-                    chunk.index_buffer.slice(..),
-                    wgpu::IndexFormat::Uint32,
-                );
+                render_pass
+                    .set_index_buffer(chunk.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
             }
         }

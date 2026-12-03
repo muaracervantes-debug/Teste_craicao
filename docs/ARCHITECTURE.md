@@ -150,7 +150,7 @@ O script `test-all.ps1`, na raiz do repositório, reúne em uma execução a for
 
 ## Resolução de multidões e obstáculos
 
-A simulação disponibiliza quatro solvers locais: repulsão suave de referência, Position Based Dynamics (PBD), pressão local inspirada em Smoothed Particle Hydrodynamics (SPH) e combinação híbrida. PBD reconstrói a grade a cada iteração, acumula correções simétricas de sobreposição e aplica os deslocamentos em conjunto; as iterações são limitadas entre 1 e 8. A pressão considera vizinhos em até três diâmetros e aplica força quadrática decrescente até o raio de suporte. O solver padrão integrado combina pressão e três iterações PBD.
+A simulação disponibiliza quatro solvers locais: repulsão suave de referência, Position Based Dynamics (PBD), pressão local inspirada em Smoothed Particle Hydrodynamics (SPH) e combinação híbrida. PBD reconstrói a grade a cada iteração, acumula correções simétricas de sobreposição e aplica os deslocamentos em conjunto; as iterações são limitadas entre 1 e 8. A pressão considera vizinhos em até três diâmetros e aplica força quadrática decrescente até o raio de suporte. A atualização integrada mantém a repulsão suave como referência até que os resultados do benchmark justifiquem uma troca.
 
 O identificador compacto `BlockId::Wall` representa obstáculo sólido vertical. A colisão aproxima cada zumbi por um círculo no plano XZ e cada bloco Wall por um AABB unitário, projetando o agente para fora quando há interseção. O teste considera o nível vertical ocupado pelo centro do zumbi. Ground continua definindo a altura do terreno. O Flow Field ainda não incorpora paredes: a projeção impede atravessamento local, mas não escolhe rota alternativa.
 

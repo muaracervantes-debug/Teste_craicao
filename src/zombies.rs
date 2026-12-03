@@ -22,7 +22,6 @@ const MAX_ZOMBIES: usize = 5_000;
 struct Zombie {
     position: Vec3,
     speed: f32,
-    phase: f32,
 }
 
 struct FlowField {
@@ -187,7 +186,6 @@ impl ZombieSimulation {
             zombies.push(Zombie {
                 position: Vec3::new(x, y, z),
                 speed: ZOMBIE_SPEED * speed_variation,
-                phase: index as f32 * 0.17,
             });
         }
 

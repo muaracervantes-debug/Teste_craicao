@@ -556,7 +556,7 @@ pub(super) fn run_crowd_comparison(repeats: usize, terrain: BenchmarkTerrain) ->
     let config = terrain.apply_config(WorldConfig { chunk_size: 16, layer_height: 64, chunk_radius: 4 })?;
     let file = File::create("benchmark_zombie_crowd.csv").map_err(|e| format!("Não foi possível criar benchmark_zombie_crowd.csv: {e}"))?;
     let mut csv = BufWriter::new(file);
-    writeln!(csv, "zombie_count,scenario,solver,repeats,median_ms,p95_ms,candidate_pairs_median,remaining_overlaps_median,pressure_pairs_median,wall_contact_events_median,iterations,simulation_memory_bytes").map_err(|e| format!("Erro ao escrever cabeçalho: {e}"))?;
+    writeln!(csv, "zombie_count,scenario,solver,repeats,grid_build_median_ms,solver_median_ms,total_median_ms,total_p95_ms,candidate_pairs_median,remaining_overlaps_median,pressure_pairs_median,wall_contact_events_median,iterations,simulation_memory_bytes").map_err(|e| format!("Erro ao escrever cabeçalho: {e}"))?;
     for count in COUNTS { for scenario in ["dense_cluster", "wall_corridor"] {
         let mut world = terrain.generate_world(config)?;
         if scenario == "wall_corridor" { for z in -24..=24 { if !(-1..=1).contains(&z) { let _ = world.set_block(crate::world::BlockPos::new(0, 1, z), crate::world::BlockId::Wall); } } }
@@ -566,14 +566,14 @@ pub(super) fn run_crowd_comparison(repeats: usize, terrain: BenchmarkTerrain) ->
         }).collect();
         for solver in CollisionSolver::ALL {
             eprintln!("[benchmark-zombie-crowd] cenário={scenario} zumbis={count} solver={}",solver.name());
-            let mut samples=Vec::with_capacity(repeats); let mut candidates=Vec::with_capacity(repeats); let mut overlaps=Vec::with_capacity(repeats); let mut pressures=Vec::with_capacity(repeats); let mut walls=Vec::with_capacity(repeats); let mut memory=0; let mut iterations=0;
+            let mut samples=Vec::with_capacity(repeats * CROWD_FRAMES); let mut grid_samples=Vec::with_capacity(repeats * CROWD_FRAMES); let mut solver_samples=Vec::with_capacity(repeats * CROWD_FRAMES); let mut candidates=Vec::with_capacity(repeats); let mut overlaps=Vec::with_capacity(repeats); let mut pressures=Vec::with_capacity(repeats); let mut walls=Vec::with_capacity(repeats); let mut memory=0; let mut iterations=0;
             for _ in 0..repeats {
                 let mut sim=ZombieSimulation::new_with_spawn_positions_and_grid_size(&world,config,Vec3::ZERO,&positions,1.0);
                 let started=Instant::now(); let mut last=Default::default(); let mut wall_events=0usize;
                 for _ in 0..CROWD_FRAMES { last=sim.update_collisions_with_solver_profiled(Some(&world),DT,solver); wall_events += last.obstacle_contacts; }
                 samples.push(started.elapsed()/CROWD_FRAMES as u32); candidates.push(last.candidate_pairs); overlaps.push(last.overlapping_pairs); pressures.push(last.pressure_pairs); walls.push(wall_events); memory=sim.estimated_memory_bytes(); iterations=last.solver_iterations;
             }
-            writeln!(csv,"{count},{scenario},{},{repeats},{:.6},{:.6},{:.1},{:.1},{:.1},{:.1},{iterations},{memory}",solver.name(),median_ms(&samples),percentile_ms(&samples,95),median_usize(&candidates),median_usize(&overlaps),median_usize(&pressures),median_usize(&walls)).map_err(|e|format!("Erro ao escrever resultado: {e}"))?;
+            writeln!(csv,"{count},{scenario},{},{repeats},{:.6},{:.6},{:.6},{:.6},{:.1},{:.1},{:.1},{:.1},{iterations},{memory}",solver.name(),median_ms(&grid_samples),median_ms(&solver_samples),median_ms(&samples),percentile_ms(&samples,95),median_usize(&candidates),median_usize(&overlaps),median_usize(&pressures),median_usize(&walls)).map_err(|e|format!("Erro ao escrever resultado: {e}"))?;
         }
     }}
     csv.flush().map_err(|e|format!("Erro ao finalizar CSV: {e}"))?;

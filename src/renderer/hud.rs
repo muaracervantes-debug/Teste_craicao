@@ -5,6 +5,8 @@ pub struct MenuVisual {
     pub layer_height: String,
     pub chunk_size: String,
     pub chunk_radius: String,
+    pub zombie_count: String,
+    pub show_chunk_grid: bool,
     pub focused_field: usize,
     pub select_all: bool,
     pub total_chunks: u64,
@@ -18,6 +20,7 @@ pub enum MenuTarget {
     Field(usize),
     Apply,
     Cancel,
+    ToggleGrid,
 }
 
 #[derive(Clone, Copy)]
@@ -39,18 +42,19 @@ impl Rect {
 
 struct MenuLayout {
     panel: Rect,
-    fields: [Rect; 3],
+    fields: [Rect; 4],
+    toggle_grid: Rect,
     apply: Rect,
     cancel: Rect,
     glyph_scale: f32,
 }
 
 fn menu_layout(width: u32, height: u32, scale_factor: f32) -> MenuLayout {
-    let glyph_scale = (2.0 * scale_factor).clamp(1.0, 4.0);
+    let glyph_scale = (2.0 * scale_factor).clamp(1.0, 3.0);
     let screen_width = width as f32;
     let screen_height = height as f32;
-    let panel_width = (420.0 * glyph_scale).min(screen_width * 0.92);
-    let panel_height = (250.0 * glyph_scale).min(screen_height * 0.92);
+    let panel_width = (460.0 * glyph_scale).min(screen_width * 0.92);
+    let panel_height = (300.0 * glyph_scale).min(screen_height * 0.92);
     let panel = Rect {
         x: (screen_width - panel_width) * 0.5,
         y: (screen_height - panel_height) * 0.5,
@@ -58,19 +62,25 @@ fn menu_layout(width: u32, height: u32, scale_factor: f32) -> MenuLayout {
         height: panel_height,
     };
 
-    let field_x = panel.x + panel.width - 88.0 * glyph_scale;
-    let field_width = 72.0 * glyph_scale;
+    let field_x = panel.x + panel.width - 112.0 * glyph_scale;
+    let field_width = 96.0 * glyph_scale;
     let field_height = 20.0 * glyph_scale;
     let fields = std::array::from_fn(|index| Rect {
         x: field_x,
-        y: panel.y + (56.0 + index as f32 * 30.0) * glyph_scale,
+        y: panel.y + (54.0 + index as f32 * 27.0) * glyph_scale,
         width: field_width,
         height: field_height,
     });
+    let toggle_grid = Rect {
+        x: panel.x + 14.0 * glyph_scale,
+        y: panel.y + 225.0 * glyph_scale,
+        width: 300.0 * glyph_scale,
+        height: 20.0 * glyph_scale,
+    };
 
     let button_width = 68.0 * glyph_scale;
     let button_height = 20.0 * glyph_scale;
-    let button_y = panel.y + 216.0 * glyph_scale;
+    let button_y = panel.y + 270.0 * glyph_scale;
     let apply = Rect {
         x: panel.x + panel.width * 0.5 - 76.0 * glyph_scale,
         y: button_y,
@@ -87,6 +97,7 @@ fn menu_layout(width: u32, height: u32, scale_factor: f32) -> MenuLayout {
     MenuLayout {
         panel,
         fields,
+        toggle_grid,
         apply,
         cancel,
         glyph_scale,
@@ -105,6 +116,9 @@ pub fn menu_hit_test(
         if rect.contains(x, y) {
             return Some(MenuTarget::Field(index));
         }
+    }
+    if layout.toggle_grid.contains(x, y) {
+        return Some(MenuTarget::ToggleGrid);
     }
     if layout.apply.contains(x, y) {
         return Some(MenuTarget::Apply);
@@ -401,10 +415,20 @@ fn draw_menu(
         [0.12, 0.15, 0.17, 1.0],
     );
 
-    let labels = ["ALTURA DO TERRENO:", "TAMANHO DO CHUNK:", "RAIO DE CHUNKS:"];
-    let values = [&menu.layer_height, &menu.chunk_size, &menu.chunk_radius];
+    let labels = [
+        "ALTURA DO TERRENO:",
+        "TAMANHO DO CHUNK:",
+        "RAIO DE CHUNKS:",
+        "QUANTIDADE DE ZUMBIS:",
+    ];
+    let values = [
+        &menu.layer_height,
+        &menu.chunk_size,
+        &menu.chunk_radius,
+        &menu.zombie_count,
+    ];
 
-    for index in 0..3 {
+    for index in 0..4 {
         let field = layout.fields[index];
         let focused = index == menu.focused_field;
         push_text(
@@ -500,7 +524,7 @@ fn draw_menu(
     push_text(
         vertices,
         text_x,
-        panel.y + 158.0 * scale,
+        panel.y + 165.0 * scale,
         scale,
         &format!("TOTAL DE CHUNKS: {}", menu.total_chunks),
         screen_width,
@@ -510,7 +534,7 @@ fn draw_menu(
     push_text(
         vertices,
         text_x,
-        panel.y + 174.0 * scale,
+        panel.y + 181.0 * scale,
         scale,
         &format!("BLOCOS SOLIDOS: {}", menu.solid_blocks),
         screen_width,
@@ -520,7 +544,7 @@ fn draw_menu(
     push_text(
         vertices,
         text_x,
-        panel.y + 190.0 * scale,
+        panel.y + 197.0 * scale,
         scale,
         &format!("MEMORIA DOS BLOCOS: {} MIB EST", menu.storage_mib),
         screen_width,
@@ -533,7 +557,7 @@ fn draw_menu(
         push_text(
             vertices,
             text_x,
-            panel.y + 205.0 * scale,
+            panel.y + 211.0 * scale,
             scale,
             &error_text,
             screen_width,
@@ -541,6 +565,47 @@ fn draw_menu(
             [0.65, 0.04, 0.04, 1.0],
         );
     }
+
+    // Opção persistente de visualização da grade de chunks.
+    let toggle = layout.toggle_grid;
+    push_rect(
+        vertices,
+        toggle.x,
+        toggle.y,
+        18.0 * scale,
+        18.0 * scale,
+        screen_width,
+        screen_height,
+        [1.0, 1.0, 1.0, 1.0],
+    );
+    let toggle_color = [0.08, 0.12, 0.16, 1.0];
+    push_rect(vertices, toggle.x, toggle.y, 18.0 * scale, scale, screen_width, screen_height, toggle_color);
+    push_rect(vertices, toggle.x, toggle.y + 18.0 * scale - scale, 18.0 * scale, scale, screen_width, screen_height, toggle_color);
+    push_rect(vertices, toggle.x, toggle.y, scale, 18.0 * scale, screen_width, screen_height, toggle_color);
+    push_rect(vertices, toggle.x + 18.0 * scale - scale, toggle.y, scale, 18.0 * scale, screen_width, screen_height, toggle_color);
+    if menu.show_chunk_grid {
+        push_rect(vertices, toggle.x + 4.0 * scale, toggle.y + 4.0 * scale, 10.0 * scale, 10.0 * scale, screen_width, screen_height, [0.10, 0.42, 0.68, 1.0]);
+    }
+    push_text(
+        vertices,
+        toggle.x + 26.0 * scale,
+        toggle.y + 6.0 * scale,
+        scale,
+        "MOSTRAR GRADE DE CHUNKS",
+        screen_width,
+        screen_height,
+        [0.02, 0.03, 0.04, 1.0],
+    );
+    push_text(
+        vertices,
+        toggle.x + 205.0 * scale,
+        toggle.y + 6.0 * scale,
+        scale,
+        if menu.show_chunk_grid { "ATIVADA" } else { "DESATIVADA" },
+        screen_width,
+        screen_height,
+        [0.02, 0.03, 0.04, 1.0],
+    );
 
     push_rect(
         vertices,

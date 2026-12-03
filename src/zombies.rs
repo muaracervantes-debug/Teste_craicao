@@ -16,7 +16,7 @@ const FLOW_REFRESH: Duration = Duration::from_millis(250);
 const ZOMBIE_SPEED: f32 = 3.0;
 const ZOMBIE_RADIUS: f32 = 0.42;
 const DISC_SEGMENTS: usize = 12;
-pub pub const MAX_ZOMBIES: usize = 10_000;
+pub const MAX_ZOMBIES: usize = 10_000;
 static NEXT_SPAWN_SEED: AtomicU32 = AtomicU32::new(0xA341_316C);
 const PLAYER_RADIUS: f32 = 0.62;
 
@@ -389,7 +389,10 @@ mod tests {
         first.build_vertices(&mut first_vertices);
         second.build_vertices(&mut second_vertices);
 
-        assert_ne!(first_vertices, second_vertices);
+        assert!(first_vertices
+            .iter()
+            .zip(&second_vertices)
+            .any(|(first, second)| first.position != second.position));
     }
 
     #[test]

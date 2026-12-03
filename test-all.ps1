@@ -424,7 +424,7 @@ try {
 
     # Reabre o relatorio para validar JSON e conferir se todas as secoes estao presentes.
     $ParsedReport = Get-Content -LiteralPath $ReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($ParsedReport.schema_version -ne 5) {
+    if ($ParsedReport.schema_version -ne 6) {
         throw "O relatorio JSON nao passou na validacao do schema."
     }
     foreach ($Section in $BenchmarkSections) {

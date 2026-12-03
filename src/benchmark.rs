@@ -174,7 +174,7 @@ impl BenchmarkTerrain {
         // O campo radius continua sendo usado por WorldConfig::validate como
         // estimativa conservadora. O mundo real é gerado por limites exatos abaixo.
         let chunks_x = BENCHMARK_WORLD_WIDTH_BLOCKS / config.chunk_size;
-        config.chunk_radius = chunks_x.div_ceil(2);
+        config.chunk_radius = (chunks_x + 1) / 2;
 
         config.validate().map_err(|error| {
             format!(

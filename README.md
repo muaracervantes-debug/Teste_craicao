@@ -1,6 +1,6 @@
 # Teste_craicao — protótipo de mundo em chunks
 
-Protótipo técnico independente para validar geração, armazenamento, malhagem e renderização de um mundo 3D dividido em chunks, além de simulação de hordas com navegação compartilhada por Flow Field. Ainda não contém jogador ou combate.
+Protótipo técnico independente para validar geração, armazenamento, malhagem e renderização de um mundo 3D dividido em chunks, além de simulação de hordas com navegação compartilhada por Flow Field. Inclui um marcador visual simples para representar o jogador, mas ainda não há controle independente do personagem nem combate.
 
 ## Tecnologias
 
@@ -26,12 +26,34 @@ cargo test --all-targets
 
 ## Simulação de zumbis
 
-A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes apenas consultam o vetor local e avançam, sem pathfinding individual ou colisão entre entidades. Cada disco usa 12 triângulos, e a geometria de toda a população é consolidada em um único buffer e um único draw call. `ZOMBIE_COUNT` altera a quantidade, limitada a 5.000:
+A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes apenas consultam o vetor local e avançam, sem pathfinding individual ou colisão entre entidades. Cada disco usa 12 triângulos, e a geometria de toda a população é consolidada em um único buffer e um único draw call. O marcador do jogador é um disco azul-escuro no centro da câmera. A quantidade pode ser alterada por `ZOMBIE_COUNT` (limite de 10.000) ou diretamente no menu de pausa.
 
 ```powershell
 $env:ZOMBIE_COUNT = "1000"
 cargo run --release
 ```
+
+No menu aberto por **Esc**, digite a nova quantidade no campo **QUANTIDADE DE ZUMBIS** e pressione **Enter** ou **APLICAR**. A população anterior é descartada e uma população inteiramente nova é criada. O valor aceita de 0 a 10.000. Use **Tab** para alternar entre os campos. O botão **MOSTRAR GRADE DE CHUNKS** liga ou desliga imediatamente as linhas amarelas que delimitam os chunks.
+
+### Benchmark dedicado de zumbis
+
+```powershell
+cargo run --release -- --benchmark-zombies --repeats 5
+```
+
+Esse benchmark executa cenários separados com 100, 1.000 e 10.000 zumbis e grava os resultados em **`benchmark_zombies.csv`**, sem misturá-los aos benchmarks de chunks. Ele gera um mundo de referência, cria cada população e mede 30 quadros simulados por cenário.
+
+O CSV registra, entre outras métricas:
+
+- Tempo de criação da população, incluindo a construção inicial do Flow Field.
+- Tempo de reconstrução periódica do Flow Field.
+- Tempo mediano, p95 e máximo do movimento dos zumbis; também calcula nanossegundos por zumbi.
+- Tempo de montagem da geometria na CPU, quantidade de vértices/triângulos e memória dos vetores.
+- Tempo de criação/crescimento do buffer GPU, tempo de enfileiramento do upload e tempo até a fila concluir.
+- Tempo mediano e p95 da renderização offscreen dos discos, além de FPS equivalente.
+- Adaptador/backend gráfico e uma leitura de RAM residente do processo ao final de cada cenário.
+
+A renderização offscreen mede o lote de zumbis sem janela, VSync, HUD ou apresentação. Portanto, o FPS equivalente não é o FPS real do jogo. A coluna de RAM é uma leitura pontual, não um pico monitorado. Execute em Release e mantenha as mesmas condições entre comparações. O benchmark requer um adaptador wgpu funcional. Esse comando é independente e não faz parte de `--benchmark-all` ou de `test-all.ps1`.
 
 ## Configurações de execução
 
@@ -42,7 +64,7 @@ $env:CHUNK_RADIUS = "8"
 cargo run --release
 ```
 
-O menu de configuração abre com **Esc**. Ele permite alterar a altura máxima/espessura do terreno, o tamanho dos chunks e o raio horizontal; **Enter** aplica as alterações e **Esc** retoma a inspeção.
+O menu de pausa abre com **Esc**. Ele permite alterar a altura máxima/espessura do terreno, o tamanho dos chunks, o raio horizontal e a quantidade de zumbis; também oferece a opção de mostrar/ocultar a grade dos chunks. **Enter** ou **APLICAR** confirma os campos numéricos e **Esc** retoma a inspeção.
 
 O terreno plano é o padrão. Para gerar um relevo procedural determinístico, o modo `heightmap` combina ruído de valor fractal (fBm) em três escalas: elevações amplas (192 blocos, 4 oitavas), colinas (48 blocos, 4 oitavas) e detalhes (16 blocos, 3 oitavas). Cada oitava reduz a escala e a amplitude pela metade; as três camadas são combinadas com pesos de 45%, 40% e 15%. `TERRAIN_SEED` controla o resultado; a mesma seed e as mesmas coordenadas globais sempre produzem as mesmas alturas, inclusive nas fronteiras entre chunks. O valor `procedural` também pode ser usado como alias de `heightmap`:
 
@@ -343,7 +365,7 @@ A configuração inicial gera 81 chunks (9 × 9), com 16 × 16 × 16 posições 
 | Shift | Aumentar a velocidade de deslocamento |
 | Esc | Abrir/fechar o menu de configuração e pausar/retomar |
 
-Não existe personagem no mundo: os controles movem somente a câmera de inspeção.
+Um disco azul-escuro marca o centro observado e representa o jogador neste teste; por enquanto, os controles movem a câmera de inspeção e o marcador acompanha seu centro. Ainda não há movimento independente do personagem.
 
 ## Arquitetura
 

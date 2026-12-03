@@ -97,7 +97,10 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 let mut meshes = Vec::with_capacity(visible_chunks.len());
                 for chunk in &visible_chunks {
                     let mesh = ChunkMesh::build_with_mode(chunk, &world, mode);
-                    current_totals.include(ChunkMesh::build_with_mode(chunk, &world, mode));
+                    current_totals.vertices += mesh.vertices.len();
+                    current_totals.indices += mesh.indices.len();
+                    current_totals.triangles += mesh.triangle_count();
+                    current_totals.geometry_bytes += mesh.geometry_bytes();
                     meshes.push((chunk.coord(), mesh));
                 }
                 mesh_samples.push(mesh_started.elapsed());

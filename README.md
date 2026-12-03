@@ -408,3 +408,10 @@ Cada chunk armazena seus blocos em memória contígua. A geometria é construíd
 A câmera mantém uma região quadrada de chunks carregada ao seu redor. Chunks novos são carregados/gerados por um pool fixo de workers, enquanto chunks fora do raio são descarregados e salvos em disco. A chegada ou saída de um chunk atualiza somente ele e seus vizinhos imediatos para corrigir faces de fronteira. A API lógica `World::set_block` permite alterar blocos programaticamente e é usada pelos benchmarks, mas a janela ainda não possui edição/interação de blocos. Ainda não há LOD ou origem flutuante. As métricas de memória são estimativas dos dados de blocos e dos buffers de geometria; não representam o consumo total do processo nem o uso total da GPU.
 
 O GitHub Actions valida formatação, testes, compilação e build Release para Windows x64.
+
+
+## Benchmark de multidões e colisões com paredes
+
+Execute `cargo run --release -- --benchmark-zombie-crowd --repeats 5` para comparar repulsão suave, PBD com uma iteração, pressão local inspirada em SPH e combinação híbrida pressão + PBD (três iterações). Os cenários são concentração densa e passagem com parede física de blocos `Wall`, com abertura central. O CSV `benchmark_zombie_crowd.csv` registra tempo por quadro, p95, pares candidatos, sobreposições residuais, vizinhos de pressão, contatos com paredes, iterações e memória estimada. O teste mede colisão por 30 quadros; não mede pathfinding que contorne paredes.
+
+A atualização integrada usa o solver híbrido com três iterações. PBD aplica correções posicionais simétricas; a pressão local aplica separação gradual dentro de um raio de suporte de três diâmetros. Blocos `Wall` recebem projeção círculo-retângulo no plano XZ. Blocos `Ground` continuam definindo a altura e não bloqueiam o deslocamento horizontal.

@@ -1,15 +1,9 @@
-use std::{
-    cmp::Reverse,
-    collections::BinaryHeap,
-    f32::consts::TAU,
-    time::Duration,
-};
-
-use glam::{Vec2, Vec3};
 use crate::{
     mesh::Vertex,
     world::{BlockId, BlockPos, World, WorldConfig},
 };
+use glam::{Vec2, Vec3};
+use std::{cmp::Reverse, collections::BinaryHeap, f32::consts::TAU, time::Duration};
 
 const GRID_SPACING: f32 = 4.0;
 const FLOW_REFRESH: Duration = Duration::from_millis(250);
@@ -67,9 +61,14 @@ impl FlowField {
         queue.push(Reverse((0_u32, target_index)));
 
         const NEIGHBORS: [(isize, isize, u32); 8] = [
-            (-1, -1, 1414), (0, -1, 1000), (1, -1, 1414),
-            (-1, 0, 1000),                    (1, 0, 1000),
-            (-1, 1, 1414),  (0, 1, 1000),  (1, 1, 1414),
+            (-1, -1, 1414),
+            (0, -1, 1000),
+            (1, -1, 1414),
+            (-1, 0, 1000),
+            (1, 0, 1000),
+            (-1, 1, 1414),
+            (0, 1, 1000),
+            (1, 1, 1414),
         ];
 
         while let Some(Reverse((distance, index))) = queue.pop() {
@@ -205,9 +204,9 @@ impl ZombieSimulation {
     }
 
     pub fn update(&mut self, world: &World, config: WorldConfig, target: Vec3, delta_seconds: f32) {
-        self.flow_refresh = self.flow_refresh.saturating_add(
-            Duration::from_secs_f32(delta_seconds.max(0.0)),
-        );
+        self.flow_refresh = self
+            .flow_refresh
+            .saturating_add(Duration::from_secs_f32(delta_seconds.max(0.0)));
         let target_cell = (
             (target.x / GRID_SPACING).floor() as i32,
             (target.z / GRID_SPACING).floor() as i32,
@@ -220,10 +219,14 @@ impl ZombieSimulation {
         }
 
         for zombie in &mut self.zombies {
-            let direction = self.flow_field.direction_at(zombie.position.x, zombie.position.z);
+            let direction = self
+                .flow_field
+                .direction_at(zombie.position.x, zombie.position.z);
             zombie.position.x += direction.x * zombie.speed * delta_seconds;
             zombie.position.z += direction.y * zombie.speed * delta_seconds;
-            zombie.position.y = self.flow_field.height_at(zombie.position.x, zombie.position.z);
+            zombie.position.y = self
+                .flow_field
+                .height_at(zombie.position.x, zombie.position.z);
         }
     }
 

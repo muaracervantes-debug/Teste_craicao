@@ -12,6 +12,7 @@ $CsvFiles = @(
     "benchmark_boundary_update.csv",
     "benchmark_multi_chunk_update.csv",
     "benchmark_parallel_results.csv",
+    "benchmark_parallel_world.csv",
     "benchmark_memory.csv",
     "benchmark_gpu_update_results.csv"
 )
@@ -40,6 +41,11 @@ $BenchmarkSections = @(
         Key = "parallel_meshing"
         File = "benchmark_parallel_results.csv"
         Description = "Sequential and parallel mesh construction with different worker counts."
+    },
+    @{
+        Key = "parallel_world_generation_and_remeshing"
+        File = "benchmark_parallel_world.csv"
+        Description = "Parallel chunk generation and CPU mesh reconstruction across worker counts."
     },
     @{
         Key = "ram_usage"
@@ -339,7 +345,7 @@ try {
 
     $Report = [ordered]@{
         format = "teste_craicao_benchmark_report"
-        schema_version = 3
+        schema_version = 4
         generated_at_utc = [DateTime]::UtcNow.ToString("o")
         project = "Teste_craicao"
         repetitions = $Repeats
@@ -378,7 +384,7 @@ try {
 
     # Reabre o relatorio para validar JSON e conferir se todas as secoes estao presentes.
     $ParsedReport = Get-Content -LiteralPath $ReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($ParsedReport.schema_version -ne 3) {
+    if ($ParsedReport.schema_version -ne 4) {
         throw "O relatorio JSON nao passou na validacao do schema."
     }
     foreach ($Section in $BenchmarkSections) {
@@ -395,7 +401,7 @@ try {
     Write-Host ""
     Write-Host "RELATORIO UNICO GERADO E VALIDADO:" -ForegroundColor Green
     Write-Host $ReportPath -ForegroundColor Green
-    Write-Host "Todas as sete categorias estao separadas dentro de benchmark_report.json."
+    Write-Host "Todas as oito categorias estao separadas dentro de benchmark_report.json."
 }
 catch {
     Write-Host ""

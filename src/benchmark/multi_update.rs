@@ -197,3 +197,43 @@ fn find_interior_ground_block(
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::TerrainMode;
+    use std::collections::HashSet;
+
+    #[test]
+    fn selects_sixteen_distinct_interior_chunks_for_each_chunk_size() {
+        let terrain = BenchmarkTerrain::new(TerrainMode::Flat, 2026, None);
+
+        for chunk_size in CHUNK_SIZES {
+            let config = terrain
+                .apply_config(WorldConfig {
+                    chunk_size,
+                    ..BASE_CONFIG
+                })
+                .unwrap();
+            let world = terrain.generate_world(config).unwrap();
+            let edits = select_edits(&world, chunk_size);
+
+            assert_eq!(edits.len(), EDITED_CHUNKS_PER_BATCH);
+            let unique_chunks: HashSet<ChunkCoord> =
+                edits.iter().map(|edit| edit.coord).collect();
+            assert_eq!(unique_chunks.len(), EDITED_CHUNKS_PER_BATCH);
+
+            for edit in edits {
+                assert_eq!(world.get_block(edit.position), BlockId::Ground);
+                assert_eq!(
+                    edit.position.chunk_coord_with_size(chunk_size),
+                    edit.coord
+                );
+                let [local_x, _, local_z] =
+                    edit.position.local_coords_with_size(chunk_size);
+                assert!(local_x > 0 && local_x < (chunk_size - 1) as usize);
+                assert!(local_z > 0 && local_z < (chunk_size - 1) as usize);
+            }
+        }
+    }
+}

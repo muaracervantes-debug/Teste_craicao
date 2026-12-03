@@ -35,7 +35,7 @@ pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Stri
     let file = File::create("benchmark_streaming.csv")
         .map_err(|error| format!("Não foi possível criar benchmark_streaming.csv: {error}"))?;
     let mut csv = BufWriter::new(file);
-    let header = "step,center_x,center_z,chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,total_chunks,workers,requested_chunks,requests_rejected,cancelled_queued_jobs,loaded_during_grace,stale_results_discarded,pending_after_grace,loaded_after_grace,step_budget_ms,final_region_ready_ms";
+    let header = "step,center_x,center_z,chunk_size,layer_height,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,chunks_x,chunks_z,chunks_y,total_chunks,workers,requested_chunks,requests_rejected,cancelled_queued_jobs,loaded_during_grace,stale_results_discarded,pending_after_grace,loaded_after_grace,step_budget_ms,max_pending_observed,final_region_drain_ms";
     println!("{header}");
     writeln!(csv, "{header}").map_err(|error| format!("Erro ao escrever cabeçalho: {error}"))?;
 
@@ -152,7 +152,8 @@ pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Stri
             stale_this_step,
             pending_current.len(),
             world.chunk_count(),
-            elapsed_ms
+            elapsed_ms,
+            max_pending
         );
         println!("{row}");
         writeln!(csv, "{row}").map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
@@ -203,7 +204,7 @@ pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Stri
 
     let ready_ms = final_generation_started.elapsed().as_secs_f64() * 1000.0;
     let summary = format!(
-        "final_drain,{},{},{},{},{},{},{},{},{},{},{},{},{},{},0,0,0,0,0,{},0,{:.3},{:.3}",
+        "final_drain,{},{},{},{},{},{},{},{},{},{},{},{},{},{},0,0,0,0,{},0,{},0,{},{:.3}",
         final_center.0,
         final_center.1,
         config.chunk_size,
@@ -219,7 +220,8 @@ pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Stri
         shape.total_chunks(),
         pool.worker_count(),
         final_stale,
-        0.0,
+        world.chunk_count(),
+        max_pending,
         ready_ms
     );
     println!("{summary}");

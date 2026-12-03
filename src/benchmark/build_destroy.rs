@@ -80,9 +80,11 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                     let destroyed_totals = rebuild(&world, &affected, mode);
                     destroy_mesh_samples.push(started.elapsed());
 
-                    if totals.vertices == 0 || destroyed_totals.vertices == 0 {
-                        return Err(format!("A construção/destruição não produziu geometria no cenário {scenario}."));
+                    if totals.vertices == 0 {
+                        return Err(format!("A construção não produziu geometria no cenário {scenario}."));
                     }
+                    // Um chunk pode ficar vazio depois da demolição completa; uma malha vazia é válida.
+                    std::hint::black_box(destroyed_totals.vertices);
                     eprintln!(
                         "[benchmark-build-destroy] {} chunk={} {}: {}/{}",
                         scenario,

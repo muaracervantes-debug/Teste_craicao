@@ -1,6 +1,6 @@
 # Teste_craicao — protótipo de mundo em chunks
 
-Protótipo técnico independente para validar geração, armazenamento, malhagem e renderização de um mundo 3D dividido em chunks. Ainda não contém jogador, inimigos ou mecânicas de gameplay.
+Protótipo técnico independente para validar geração, armazenamento, malhagem e renderização de um mundo 3D dividido em chunks, além de simulação de hordas com navegação compartilhada por Flow Field. Ainda não contém jogador ou combate.
 
 ## Tecnologias
 
@@ -22,6 +22,15 @@ Executar os testes:
 
 ```bash
 cargo test --all-targets
+```
+
+## Simulação de zumbis
+
+A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes apenas consultam o vetor local e avançam, sem pathfinding individual ou colisão entre entidades. A geometria dos discos é consolidada em um único buffer e um único draw call. `ZOMBIE_COUNT` altera a quantidade, limitada a 5.000:
+
+```powershell
+$env:ZOMBIE_COUNT = "1000"
+cargo run --release
 ```
 
 ## Configurações de execução

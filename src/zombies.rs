@@ -711,6 +711,7 @@ mod tests {
         let stats = simulation.spatial_grid.accumulate_collision_offsets(
             &simulation.zombies,
             &mut simulation.collision_offsets,
+            COLLISION_RESPONSE_PER_60HZ_FRAME,
         );
 
         assert_eq!(stats.overlapping_pairs, 1);

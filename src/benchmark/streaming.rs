@@ -643,7 +643,8 @@ fn run_queue_burst(
         }
     }
 
-    let deadline = Instant::now() + STREAM_TIMEOUT;
+    let drain_started = Instant::now();
+    let deadline = drain_started + STREAM_TIMEOUT;
     loop {
         let mut received_any = false;
         while let Some(result) = pool.try_recv() {
@@ -690,7 +691,7 @@ fn run_queue_burst(
         }
     }
 
-    stats.drain_ms = started.elapsed().as_secs_f64() * 1000.0;
+    stats.drain_ms = drain_started.elapsed().as_secs_f64() * 1000.0;
     if stats.completed != stats.accepted {
         return Err(format!(
             "Burst inconsistente: {} jobs aceitos, mas {} resultados recebidos.",

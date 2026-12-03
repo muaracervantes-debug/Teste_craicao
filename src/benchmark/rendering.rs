@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, camera::rh};
 
 use crate::{
     mesh::{ChunkMesh, MeshingMode},
@@ -237,8 +237,8 @@ async fn create_device()
 fn camera_matrix() -> Mat4 {
     let eye = Vec3::new(170.0, 145.0, 170.0);
     let target = Vec3::new(0.0, 18.0, 0.0);
-    let view = Mat4::look_at_rh(eye, target, Vec3::Y);
-    let projection = Mat4::perspective_rh(
+    let view = rh::view::look_at_mat4(eye, target, Vec3::Y);
+    let projection = rh::proj::directx::perspective(
         48.0_f32.to_radians(),
         RENDER_WIDTH as f32 / RENDER_HEIGHT as f32,
         0.1,

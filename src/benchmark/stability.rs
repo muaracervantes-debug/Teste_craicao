@@ -21,8 +21,14 @@ const MODES: [MeshingMode; 4] = [
 ];
 
 const MOVEMENT_PATH: [(i32, i32); 8] = [
-    (0, 0), (1, 0), (2, 0), (2, 1),
-    (2, 2), (1, 2), (0, 2), (-1, 2),
+    (0, 0),
+    (1, 0),
+    (2, 0),
+    (2, 1),
+    (2, 2),
+    (1, 2),
+    (0, 2),
+    (-1, 2),
 ];
 
 pub(super) fn run(terrain: BenchmarkTerrain) -> Result<(), String> {
@@ -81,8 +87,12 @@ pub(super) fn run(terrain: BenchmarkTerrain) -> Result<(), String> {
             0,
             target_chunk_z * config.chunk_size + config.chunk_size / 2,
         );
-        if world.get_chunk(target_coord).is_none() || world.get_block(target_position) != BlockId::Ground {
-            return Err(format!("Invariante de bloco/chunk falhou em {target_coord:?}."));
+        if world.get_chunk(target_coord).is_none()
+            || world.get_block(target_position) != BlockId::Ground
+        {
+            return Err(format!(
+                "Invariante de bloco/chunk falhou em {target_coord:?}."
+            ));
         }
 
         let mut current_totals = MeshTotals::default();
@@ -92,7 +102,9 @@ pub(super) fn run(terrain: BenchmarkTerrain) -> Result<(), String> {
             return Err("Não foi possível destruir o bloco de teste.".to_owned());
         }
         block_edits += 1;
-        let chunk = mutable_world.get_chunk(target_coord).expect("Chunk validado.");
+        let chunk = mutable_world
+            .get_chunk(target_coord)
+            .expect("Chunk validado.");
         current_totals.include(ChunkMesh::build_with_mode(chunk, &mutable_world, mode));
         mesh_rebuilds += 1;
 
@@ -100,7 +112,9 @@ pub(super) fn run(terrain: BenchmarkTerrain) -> Result<(), String> {
             return Err("Não foi possível reconstruir o bloco de teste.".to_owned());
         }
         block_edits += 1;
-        let chunk = mutable_world.get_chunk(target_coord).expect("Chunk validado.");
+        let chunk = mutable_world
+            .get_chunk(target_coord)
+            .expect("Chunk validado.");
         current_totals.include(ChunkMesh::build_with_mode(chunk, &mutable_world, mode));
         mesh_rebuilds += 1;
         triangles_total += current_totals.triangles as u64;
@@ -114,7 +128,10 @@ pub(super) fn run(terrain: BenchmarkTerrain) -> Result<(), String> {
             if let Some(pid) = pid {
                 system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
                 ram_peak = ram_peak.max(
-                    system.process(pid).map(|process| process.memory()).unwrap_or_default()
+                    system
+                        .process(pid)
+                        .map(|process| process.memory())
+                        .unwrap_or_default()
                 );
             }
             next_memory_sample = Instant::now();
@@ -173,15 +190,12 @@ pub(super) fn run(terrain: BenchmarkTerrain) -> Result<(), String> {
     );
     println!("{row}");
     writeln!(csv, "{row}").map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
-    csv.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
+    csv.flush()
+        .map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
 
     eprintln!(
         "[benchmark-stability] {} ciclos em {} s; {} chunks gerados; {} edições; RAM pico {} bytes",
-        cycle,
-        seconds,
-        generated_chunks,
-        block_edits,
-        ram_peak
+        cycle, seconds, generated_chunks, block_edits, ram_peak
     );
     Ok(())
 }
@@ -195,11 +209,10 @@ fn generate_shifted_world(
 ) -> World {
     let mut world = World::with_config(shape.total_chunks(), config);
     for y in 0..shape.chunks_y as i32 {
-        for z in shape.min_chunk_z + offset_z
-            ..shape.min_chunk_z + offset_z + shape.chunks_z as i32
+        for z in shape.min_chunk_z + offset_z..shape.min_chunk_z + offset_z + shape.chunks_z as i32
         {
-            for x in shape.min_chunk_x + offset_x
-                ..shape.min_chunk_x + offset_x + shape.chunks_x as i32
+            for x in
+                shape.min_chunk_x + offset_x..shape.min_chunk_x + offset_x + shape.chunks_x as i32
             {
                 let coord = ChunkCoord::new(x, y, z);
                 world.insert_chunk(generate_chunk(config, coord, terrain.mode, terrain.seed()));
@@ -221,7 +234,9 @@ fn stability_duration_seconds() -> Result<u64, String> {
         format!("Duração inválida para BENCHMARK_STABILITY_SECONDS: {value:?}. Use 1 a 3600.")
     })?;
     if !(1..=3600).contains(&seconds) {
-        return Err(format!("Duração fora do limite: {seconds}. Use 1 a 3600 segundos."));
+        return Err(format!(
+            "Duração fora do limite: {seconds}. Use 1 a 3600 segundos."
+        ));
     }
     Ok(seconds)
 }
@@ -234,11 +249,13 @@ mod tests {
     #[test]
     fn shifted_stability_world_keeps_the_same_chunk_and_voxel_counts() {
         let terrain = BenchmarkTerrain::new(TerrainMode::Heightmap, 2026, Some(64));
-        let config = terrain.apply_config(WorldConfig {
-            chunk_size: 16,
-            layer_height: 64,
-            chunk_radius: 1,
-        }).unwrap();
+        let config = terrain
+            .apply_config(WorldConfig {
+                chunk_size: 16,
+                layer_height: 64,
+                chunk_radius: 1,
+            })
+            .unwrap();
         let shape = terrain.world_shape(config).unwrap();
         let first = generate_shifted_world(terrain, config, shape, 0, 0);
         let second = generate_shifted_world(terrain, config, shape, 1, -1);

@@ -515,11 +515,13 @@ impl Renderer {
                 render_pass.draw(0..self.zombie_vertex_count, 0..1);
             }
 
-            if self.show_chunk_borders && let Some(border_buffer) = &self.border_buffer {
-                render_pass.set_pipeline(&self.border_pipeline);
-                render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
-                render_pass.set_vertex_buffer(0, border_buffer.slice(..));
-                render_pass.draw(0..self.border_vertex_count, 0..1);
+            if self.show_chunk_borders {
+                if let Some(border_buffer) = &self.border_buffer {
+                    render_pass.set_pipeline(&self.border_pipeline);
+                    render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    render_pass.set_vertex_buffer(0, border_buffer.slice(..));
+                    render_pass.draw(0..self.border_vertex_count, 0..1);
+                }
             }
         }
 

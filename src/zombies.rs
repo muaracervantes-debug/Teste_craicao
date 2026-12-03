@@ -489,7 +489,7 @@ fn resolve_wall_collision(world: &World, position: &mut Vec3) -> bool {
                     let mut selected: Option<(f32, Vec2)> = None;
                     for (distance, direction, neighbor) in edges {
                         if world.get_block(neighbor) != BlockId::Wall
-                            && selected.is_none_or(|(best, _)| distance < best)
+                            && selected.map_or(true, |(best, _)| distance < best)
                         {
                             selected = Some((distance, direction));
                         }
@@ -513,7 +513,7 @@ fn resolve_wall_collision(world: &World, position: &mut Vec3) -> bool {
 }
 
 /// Simulação compacta: os zumbis compartilham um único campo vetorial.
-/// Não há pathfinding individual, colisões com obstáculos ou alocação por entidade na GPU.
+/// Não há pathfinding individual nem alocação por entidade na GPU; paredes usam projeção local.
 pub struct ZombieSimulation {
     zombies: Vec<Zombie>,
     flow_field: FlowField,

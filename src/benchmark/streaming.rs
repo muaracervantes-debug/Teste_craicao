@@ -681,8 +681,7 @@ fn run_queue_burst(
         if Instant::now() >= deadline {
             return Err(format!(
                 "Timeout drenando burst de fila: {} de {} jobs concluídos.",
-                stats.completed,
-                stats.accepted
+                stats.completed, stats.accepted
             ));
         }
 
@@ -695,15 +694,13 @@ fn run_queue_burst(
     if stats.completed != stats.accepted {
         return Err(format!(
             "Burst inconsistente: {} jobs aceitos, mas {} resultados recebidos.",
-            stats.accepted,
-            stats.completed
+            stats.accepted, stats.completed
         ));
     }
     if stats.peak_queued > capacity {
         return Err(format!(
             "A fila excedeu a capacidade configurada: pico {}, limite {}.",
-            stats.peak_queued,
-            capacity
+            stats.peak_queued, capacity
         ));
     }
 

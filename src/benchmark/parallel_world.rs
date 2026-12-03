@@ -296,11 +296,11 @@ fn rebuild_meshes_parallel(
     let end_to_end_started = Instant::now();
     let (totals, phase) = thread::scope(|scope| {
         let mut handles = Vec::with_capacity(worker_count);
-        let barrier = Barrier::new(worker_count + 1);
+        let barrier = Arc::new(Barrier::new(worker_count + 1));
 
         for worker_index in 0..worker_count {
             let chunk_list = &chunks;
-            let start_barrier = &barrier;
+            let start_barrier = Arc::clone(&barrier);
             handles.push(scope.spawn(move || {
                 start_barrier.wait();
                 let mut local = MeshTotals::default();

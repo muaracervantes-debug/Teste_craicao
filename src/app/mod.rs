@@ -29,7 +29,7 @@ use crate::{
         ChunkCoord, ChunkStore, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig,
         WorldSettingsSnapshot, generate_chunk, load_world_settings, save_world_settings,
     },
-    zombies::{MAX_ZOMBIES, ZombieSimulation, append_player_disc},
+    zombies::{MAX_ZOMBIES, ZombieRenderInstance, ZombieSimulation, append_player_instance},
 };
 
 const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -174,7 +174,7 @@ struct State {
     renderer: Renderer,
     world: World,
     zombies: ZombieSimulation,
-    zombie_vertices: Vec<crate::mesh::Vertex>,
+    zombie_instances: Vec<ZombieRenderInstance>,
     camera: OrbitCamera,
     input: InputState,
     size: PhysicalSize<u32>,
@@ -423,7 +423,7 @@ impl State {
             renderer,
             world,
             zombies,
-            zombie_vertices: Vec::with_capacity(zombie_count * 36 + 36),
+            zombie_instances: Vec::with_capacity(zombie_count + 1),
             camera,
             input: InputState::default(),
             size,
@@ -806,11 +806,11 @@ impl State {
             let spawn_started = Instant::now();
             self.zombies =
                 ZombieSimulation::new(&self.world, self.config, self.camera.target(), zombie_count);
-            self.zombie_vertices = Vec::with_capacity(zombie_count * 36 + 36);
-            self.zombies.build_vertices(&mut self.zombie_vertices);
-            append_player_disc(&self.world, self.camera.target(), &mut self.zombie_vertices);
+            self.zombie_instances = Vec::with_capacity(zombie_count * 36 + 36);
+            self.zombies.build_render_instances(&mut self.zombie_instances);
+            append_player_instance(&self.world, self.camera.target(), &mut self.zombie_instances);
             self.renderer
-                .update_zombies(&self.device, &self.queue, &self.zombie_vertices);
+                .update_zombies(&self.device, &self.queue, &self.zombie_instances);
             logging::info(format!(
                 "População recriada: {zombie_count} zumbis; entidades antigas descartadas; spawn e campo inicial em {:.2} ms.",
                 spawn_started.elapsed().as_secs_f64() * 1000.0
@@ -1002,10 +1002,10 @@ impl State {
                 self.camera.target(),
                 delta_seconds,
             );
-            self.zombies.build_vertices(&mut self.zombie_vertices);
-            append_player_disc(&self.world, self.camera.target(), &mut self.zombie_vertices);
+            self.zombies.build_render_instances(&mut self.zombie_instances);
+            append_player_instance(&self.world, self.camera.target(), &mut self.zombie_instances);
             self.renderer
-                .update_zombies(&self.device, &self.queue, &self.zombie_vertices);
+                .update_zombies(&self.device, &self.queue, &self.zombie_instances);
         }
         self.refresh_system_metrics(now);
         self.frames_since_title += 1;

@@ -26,7 +26,7 @@ cargo test --all-targets
 
 ## Simulação de zumbis
 
-A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes apenas consultam o vetor local e avançam, sem pathfinding individual ou colisão entre entidades. Cada disco usa 12 triângulos, e a geometria de toda a população é consolidada em um único buffer e um único draw call. O marcador do jogador é um disco azul-escuro no centro da câmera. A quantidade pode ser alterada por `ZOMBIE_COUNT` (limite de 10.000) ou diretamente no menu de pausa.
+A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes apenas consultam o vetor local e avançam, sem pathfinding individual ou colisão entre entidades. A renderização usa instancing: cada zumbi ocupa um registro de 28 bytes em um buffer de instâncias, enquanto o shader gera um quad reutilizado e recorta os pixels fora do círculo. A população inteira e o marcador azul-escuro do jogador são desenhados em uma chamada instanciada, sem gerar 36 vértices na CPU para cada zumbi. Ainda não há Sprite Atlas ou texturas de animação; os discos verdes e azul-escuro são mantidos como teste de desempenho. A quantidade pode ser alterada por `ZOMBIE_COUNT` (limite de 10.000) ou diretamente no menu de pausa.
 
 ```powershell
 $env:ZOMBIE_COUNT = "1000"
@@ -48,9 +48,9 @@ O CSV registra, entre outras métricas:
 - Tempo de criação da população, incluindo a construção inicial do Flow Field.
 - Tempo de reconstrução periódica do Flow Field.
 - Tempo mediano, p95 e máximo do movimento dos zumbis; também calcula nanossegundos por zumbi.
-- Tempo de montagem da geometria na CPU, quantidade de vértices/triângulos e memória dos vetores.
+- Tempo de montagem das instâncias na CPU, quantidade de instâncias e bytes/capacidade do vetor compacto (28 bytes por instância).
 - Tempo de criação/crescimento do buffer GPU, tempo de enfileiramento do upload e tempo até a fila concluir.
-- Tempo mediano e p95 da renderização offscreen dos discos, além de FPS equivalente.
+- Tempo mediano e p95 da renderização offscreen dos discos instanciados, além de FPS equivalente.
 - Adaptador/backend gráfico e uma leitura de RAM residente do processo ao final de cada cenário.
 
 A renderização offscreen mede o lote de zumbis sem janela, VSync, HUD ou apresentação. Portanto, o FPS equivalente não é o FPS real do jogo. A coluna de RAM é uma leitura pontual, não um pico monitorado. Execute em Release e mantenha as mesmas condições entre comparações. O benchmark requer um adaptador wgpu funcional. Esse comando é independente e não faz parte de `--benchmark-all` ou de `test-all.ps1`.

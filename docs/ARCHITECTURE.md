@@ -7,7 +7,7 @@ Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chun
 - `world`: mantém os dados lógicos dos blocos e o registro dos chunks carregados; gera chunks individualmente e fornece um pool de workers para a geração CPU assíncrona.
 - `mesh`: converte os dados de um chunk em vértices e índices, com Face Culling, Greedy Meshing, Binary Greedy Meshing e Streaming Binary Greedy Meshing (SBGM).
 - `benchmark`: mede geração, construção completa de malhas, reconstrução incremental, construção paralela e memória residente do processo; o benchmark GPU mede criação/transferência dos buffers em um dispositivo wgpu sem superfície.
-- `renderer`: mantém os recursos da GPU, renderiza uma malha por chunk e desenha a grade de bordas dos chunks.
+- `renderer`: mantém os recursos da GPU, renderiza uma malha por chunk, desenha a grade de bordas e renderiza zumbis por instancing em um buffer de instâncias compartilhado.
 - `app`: inicializa janela, superfície gráfica, entrada, ciclo principal e atualização da simulação de zumbis.
 - `zombies`: mantém os agentes em um vetor compacto e calcula um Flow Field compartilhado por Dijkstra em uma grade horizontal; cada agente apenas consulta a direção local.
 - `debug`: expõe métricas simples durante os testes.
@@ -61,7 +61,7 @@ Quando um chunk entra ou sai, somente ele e seus seis vizinhos ortogonais são r
 
 A simulação mantém os zumbis em um vetor contíguo de estruturas pequenas. Todos compartilham um único campo de navegação 2D, calculado a partir do centro da câmera. O campo usa células de 4 × 4 blocos e Dijkstra com oito vizinhos; a diferença de altura entre células adiciona custo ao deslocamento, favorecendo trajetos menos íngremes. O campo é atualizado em intervalos de 250 ms ou quando o alvo muda de célula. Cada zumbi consulta a direção pré-calculada e se move a velocidade própria, sem executar busca de caminho individual. A primeira versão não possui colisão entre zumbis nem obstáculos construídos.
 
-A representação visual é um disco verde horizontal de 12 segmentos. Todos os triângulos são gerados em uma lista única e enviados para um buffer dinâmico; o renderer desenha a população inteira em uma chamada. A quantidade padrão é 500 e pode ser ajustada por `ZOMBIE_COUNT` ou pelo menu de pausa, com limite de 10.000. O menu permite substituir a população inteira por uma nova quantidade, sem reconstruir o mundo quando apenas esse campo é alterado. O marcador do jogador é um disco azul-escuro incluído no mesmo lote de vértices, separado visualmente dos discos verdes dos zumbis.
+A representação visual continua sendo um disco verde horizontal, mas sua geometria não é mais construída na CPU. Cada entidade gera um registro de instância de 28 bytes (centro, raio e cor); o vertex shader usa `vertex_index` para produzir os seis vértices de um quad compartilhado, e o fragment shader descarta os pixels fora do círculo. O renderer envia os registros em um único buffer de instâncias e executa uma chamada instanciada para a população. O marcador do jogador é outro registro no mesmo lote, com raio e cor azul-escura. Essa etapa ainda não utiliza Sprite Atlas ou texturas; preserva os discos sólidos para isolar o ganho do instancing.
 
 ## Persistência
 
@@ -88,7 +88,7 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 
 ## Benchmark dedicado de zumbis
 
-O comando `cargo run --release -- --benchmark-zombies --repeats N` executa cenários independentes com 100, 1.000 e 10.000 zumbis e grava `benchmark_zombies.csv`. O teste usa o mesmo `ZombieSimulation`, montagem de vértices, buffer dinâmico e pipeline wgpu do protótipo. Mede criação da população (incluindo o Flow Field inicial), reconstruções periódicas do campo, movimento por quadro, montagem da geometria CPU, alocação/capacidade dos vetores, upload para GPU, espera da fila e renderização offscreen. Registra medianas, p95 e máximos onde aplicável, memória estimada de entidades/campo, bytes da geometria, adaptador/backend e uma leitura pontual de RAM do processo. A renderização offscreen não mede janela, VSync, HUD ou apresentação e seu FPS equivalente não representa o FPS real do jogo. Esse benchmark é executado separadamente dos conjuntos de benchmark de chunks.
+O comando `cargo run --release -- --benchmark-zombies --repeats N` executa cenários independentes com 100, 1.000 e 10.000 zumbis e grava `benchmark_zombies.csv`. O teste usa o mesmo `ZombieSimulation`, construção de instâncias, buffer dinâmico por instância e pipeline wgpu do protótipo. Mede criação da população (incluindo o Flow Field inicial), reconstruções periódicas do campo, movimento por quadro, montagem CPU dos registros de 28 bytes, capacidade do vetor, upload para GPU, espera da fila e renderização offscreen instanciada. O CSV registra quantidade de instâncias, invocações de vértice do quad, bytes/capacidade das instâncias, medianas, p95 e máximos onde aplicável, memória estimada de entidades/campo, adaptador/backend e uma leitura pontual de RAM. A renderização offscreen não mede janela, VSync, HUD ou apresentação e seu FPS equivalente não representa o FPS real do jogo. Esse benchmark é executado separadamente dos conjuntos de benchmark de chunks.
 
 ## Benchmark de geração e malhagem
 

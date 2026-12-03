@@ -9,6 +9,7 @@ use super::hud::HudOverlay;
 use crate::{
     mesh::{ChunkMesh, Vertex},
     world::{ChunkCoord, WorldConfig},
+    zombies::ZombieRenderInstance,
 };
 
 struct GpuChunk {
@@ -23,6 +24,17 @@ struct GpuChunk {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct CameraUniform {
     view_projection: [[f32; 4]; 4],
+}
+
+const ZOMBIE_INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32x3];
+
+fn zombie_instance_layout() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: size_of::<ZombieRenderInstance>() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &ZOMBIE_INSTANCE_ATTRIBUTES,
+    }
 }
 
 struct DepthTarget {
@@ -58,6 +70,7 @@ impl DepthTarget {
 /// Recursos gráficos compartilhados e malhas enviadas à GPU.
 pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
+    zombie_pipeline: wgpu::RenderPipeline,
     border_pipeline: wgpu::RenderPipeline,
     border_buffer: Option<wgpu::Buffer>,
     border_vertex_count: u32,
@@ -71,8 +84,8 @@ pub struct Renderer {
     gpu_memory_bytes: usize,
     hud: HudOverlay,
     zombie_buffer: wgpu::Buffer,
-    zombie_vertex_count: u32,
-    zombie_buffer_capacity_vertices: usize,
+    zombie_instance_count: u32,
+    zombie_buffer_capacity_instances: usize,
     zombie_buffer_bytes: usize,
 }
 
@@ -196,10 +209,51 @@ impl Renderer {
             cache: None,
         });
 
-        let zombie_buffer_capacity_vertices = 4;
-        let zombie_buffer_bytes = zombie_buffer_capacity_vertices * size_of::<Vertex>();
+        let zombie_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("zombie-instanced-disc-shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/zombies.wgsl").into()),
+        });
+        let zombie_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("zombie-instanced-disc-pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &zombie_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(zombie_instance_layout())],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &zombie_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: surface_format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let zombie_buffer_capacity_instances = 1;
+        let zombie_buffer_bytes =
+            zombie_buffer_capacity_instances * size_of::<ZombieRenderInstance>();
         let zombie_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("zombie-discs-instance-batch"),
+            label: Some("zombie-instanced-disc-data"),
             size: zombie_buffer_bytes as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -207,6 +261,7 @@ impl Renderer {
 
         Self {
             pipeline,
+            zombie_pipeline,
             border_pipeline,
             border_buffer: None,
             border_vertex_count: 0,
@@ -220,8 +275,8 @@ impl Renderer {
             gpu_memory_bytes: 0,
             hud: HudOverlay::new(device, surface_format),
             zombie_buffer,
-            zombie_vertex_count: 0,
-            zombie_buffer_capacity_vertices,
+            zombie_instance_count: 0,
+            zombie_buffer_capacity_instances,
             zombie_buffer_bytes,
         }
     }
@@ -274,22 +329,22 @@ impl Renderer {
         );
     }
 
-    /// Atualiza a geometria consolidada dos discos. Todos os zumbis usam um único buffer e draw call.
+    /// Atualiza o buffer de instâncias; cada registro descreve um disco e o quad é gerado no shader.
     pub fn update_zombies(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        vertices: &[Vertex],
+        instances: &[ZombieRenderInstance],
     ) {
-        const MAX_VERTICES: usize = 10_000 * 12 * 3 + 12 * 3;
-        let count = vertices.len().min(MAX_VERTICES);
+        const MAX_INSTANCES: usize = 10_001;
+        let count = instances.len().min(MAX_INSTANCES);
 
-        if count > self.zombie_buffer_capacity_vertices {
-            let capacity = count.next_power_of_two().min(MAX_VERTICES);
-            self.zombie_buffer_bytes = capacity * size_of::<Vertex>();
-            self.zombie_buffer_capacity_vertices = capacity;
+        if count > self.zombie_buffer_capacity_instances {
+            let capacity = count.next_power_of_two().min(MAX_INSTANCES);
+            self.zombie_buffer_bytes = capacity * size_of::<ZombieRenderInstance>();
+            self.zombie_buffer_capacity_instances = capacity;
             self.zombie_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("zombie-discs-batched-vertices"),
+                label: Some("zombie-instanced-disc-data"),
                 size: self.zombie_buffer_bytes as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -300,10 +355,10 @@ impl Renderer {
             queue.write_buffer(
                 &self.zombie_buffer,
                 0,
-                bytemuck::cast_slice(&vertices[..count]),
+                bytemuck::cast_slice(&instances[..count]),
             );
         }
-        self.zombie_vertex_count = count as u32;
+        self.zombie_instance_count = count as u32;
     }
 
     /// Remove os buffers de um chunk e atualiza as estimativas de GPU.
@@ -375,14 +430,14 @@ impl Renderer {
         self.triangle_count
     }
 
-    /// Estimativa dos buffers de geometria do terreno e das bordas enviados à GPU.
+    /// Estimativa dos buffers de geometria do terreno/bordas e das instâncias dos zumbis.
     /// Não inclui alocação interna, alinhamento ou recursos auxiliares do driver.
     pub fn gpu_memory_bytes(&self) -> usize {
         self.gpu_memory_bytes + self.border_memory_bytes + self.zombie_buffer_bytes
     }
 
-    /// Renderiza apenas o terreno em uma textura offscreen. Usado pelo benchmark
-    /// gráfico para medir o mesmo pipeline sem janela, HUD ou sincronização de apresentação.
+    /// Renderiza o terreno carregado e o lote de zumbis em uma textura offscreen.
+    /// O benchmark usa esse caminho sem janela, HUD ou sincronização de apresentação.
     pub fn render_offscreen(
         &mut self,
         device: &wgpu::Device,
@@ -435,11 +490,11 @@ impl Renderer {
                     .set_index_buffer(chunk.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
             }
-            if self.zombie_vertex_count > 0 {
-                render_pass.set_pipeline(&self.pipeline);
+            if self.zombie_instance_count > 0 {
+                render_pass.set_pipeline(&self.zombie_pipeline);
                 render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
                 render_pass.set_vertex_buffer(0, self.zombie_buffer.slice(..));
-                render_pass.draw(0..self.zombie_vertex_count, 0..1);
+                render_pass.draw(0..6, 0..self.zombie_instance_count);
             }
         }
 
@@ -508,11 +563,11 @@ impl Renderer {
                 render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
             }
 
-            if self.zombie_vertex_count > 0 {
-                render_pass.set_pipeline(&self.pipeline);
+            if self.zombie_instance_count > 0 {
+                render_pass.set_pipeline(&self.zombie_pipeline);
                 render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
                 render_pass.set_vertex_buffer(0, self.zombie_buffer.slice(..));
-                render_pass.draw(0..self.zombie_vertex_count, 0..1);
+                render_pass.draw(0..6, 0..self.zombie_instance_count);
             }
 
             if self.show_chunk_borders {

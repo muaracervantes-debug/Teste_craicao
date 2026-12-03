@@ -1,5 +1,9 @@
 use super::BenchmarkTerrain;
-use crate::{mesh::Vertex, renderer::Renderer, world::WorldConfig, zombies::ZombieSimulation};
+use crate::{
+    renderer::Renderer,
+    world::WorldConfig,
+    zombies::{ZombieRenderInstance, ZombieSimulation},
+};
 use glam::{Mat4, Vec3, camera::rh};
 use std::{
     fs::File,
@@ -49,7 +53,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
     let file = File::create("benchmark_zombies.csv")
         .map_err(|e| format!("Não foi possível criar benchmark_zombies.csv: {e}"))?;
     let mut csv = BufWriter::new(file);
-    let header = "zombie_count,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,total_chunks,world_generation_ms,repeats,measured_frames,flow_field_cells,simulation_memory_bytes,entity_memory_bytes,flow_field_memory_bytes,vertex_count,triangle_count,vertex_data_bytes,vertex_capacity_bytes,spawn_median_ms,flow_field_rebuild_count,flow_field_rebuild_median_ms,flow_field_rebuild_p95_ms,movement_median_ms,movement_p95_ms,movement_max_ms,movement_ns_per_zombie,geometry_median_ms,geometry_p95_ms,geometry_max_ms,gpu_adapter,gpu_backend,gpu_buffer_initialization_ms,gpu_upload_enqueue_median_ms,gpu_upload_submit_wait_median_ms,gpu_buffer_capacity_bytes,gpu_frame_median_ms,gpu_frame_p95_ms,equivalent_gpu_fps,process_ram_checkpoint_bytes";
+    let header = "zombie_count,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,total_chunks,world_generation_ms,repeats,measured_frames,flow_field_cells,simulation_memory_bytes,entity_memory_bytes,flow_field_memory_bytes,instance_count,quad_vertex_invocations,instance_data_bytes,instance_capacity_bytes,spawn_median_ms,flow_field_rebuild_count,flow_field_rebuild_median_ms,flow_field_rebuild_p95_ms,movement_median_ms,movement_p95_ms,movement_max_ms,movement_ns_per_zombie,instance_build_median_ms,instance_build_p95_ms,instance_build_max_ms,gpu_adapter,gpu_backend,gpu_buffer_initialization_ms,gpu_upload_enqueue_median_ms,gpu_upload_submit_wait_median_ms,gpu_buffer_capacity_bytes,gpu_frame_median_ms,gpu_frame_p95_ms,equivalent_gpu_fps,process_ram_checkpoint_bytes";
     writeln!(csv, "{header}").map_err(|e| format!("Erro ao escrever cabeçalho: {e}"))?;
 
     let mut system = System::new();
@@ -70,8 +74,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
 
         let mut movement = Vec::with_capacity(FRAMES);
         let mut flow_build = Vec::new();
-        let mut geometry = Vec::with_capacity(FRAMES);
-        let mut vertices = Vec::with_capacity(count * 36);
+        let mut instance_build = Vec::with_capacity(FRAMES);
+        let mut instances = Vec::with_capacity(count);
         for frame in 0..FRAMES {
             let timings = simulation.update_profiled(&world, config, Vec3::ZERO, DT);
             movement.push(timings.movement);
@@ -79,8 +83,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 flow_build.push(timings.flow_field_build);
             }
             let started = Instant::now();
-            simulation.build_vertices(&mut vertices);
-            geometry.push(started.elapsed());
+            simulation.build_render_instances(&mut instances);
+            instance_build.push(started.elapsed());
             if (frame + 1) % 10 == 0 {
                 eprintln!(
                     "[benchmark-zombies] {count}: {}/{} quadros",
@@ -90,10 +94,12 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             }
         }
 
-        let vertex_count = vertices.len();
-        let triangle_count = vertex_count / 3;
-        let vertex_data_bytes = vertex_count * std::mem::size_of::<Vertex>();
-        let vertex_capacity_bytes = vertices.capacity() * std::mem::size_of::<Vertex>();
+        let instance_count = instances.len();
+        let quad_vertex_invocations = instance_count * 6;
+        let instance_data_bytes =
+            instance_count * std::mem::size_of::<ZombieRenderInstance>();
+        let instance_capacity_bytes =
+            instances.capacity() * std::mem::size_of::<ZombieRenderInstance>();
         let entity_bytes = simulation.entity_memory_bytes();
         let flow_bytes = simulation.flow_field_memory_bytes();
         let simulation_bytes = simulation.estimated_memory_bytes();
@@ -101,7 +107,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
 
         // Primeira gravação mede a criação/crescimento do buffer; as próximas isolam atualização.
         let started = Instant::now();
-        renderer.update_zombies(&device, &queue, &vertices);
+        renderer.update_zombies(&device, &queue, &instances);
         let submit = queue.submit(std::iter::empty::<wgpu::CommandBuffer>());
         wait_gpu(&device, submit)?;
         let buffer_initialization_ms = ms(started.elapsed());
@@ -111,7 +117,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         for _ in 0..repeats {
             let total_started = Instant::now();
             let enqueue_started = Instant::now();
-            renderer.update_zombies(&device, &queue, &vertices);
+            renderer.update_zombies(&device, &queue, &instances);
             enqueue_samples.push(enqueue_started.elapsed());
             let submit = queue.submit(std::iter::empty::<wgpu::CommandBuffer>());
             wait_gpu(&device, submit)?;
@@ -147,9 +153,9 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         } else {
             move_median * 1_000_000.0 / count as f64
         };
-        let geometry_median = median_ms(&geometry);
-        let geometry_p95 = percentile_ms(&geometry, 95);
-        let geometry_max = max_ms(&geometry);
+        let instance_build_median = median_ms(&instance_build);
+        let instance_build_p95 = percentile_ms(&instance_build, 95);
+        let instance_build_max = max_ms(&instance_build);
         let enqueue_median = median_ms(&enqueue_samples);
         let upload_median = median_ms(&upload_samples);
         let gpu_frame_median = median_ms(&gpu_frames);
@@ -176,10 +182,10 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             simulation_bytes,
             entity_bytes,
             flow_bytes,
-            vertex_count,
-            triangle_count,
-            vertex_data_bytes,
-            vertex_capacity_bytes,
+            instance_count,
+            quad_vertex_invocations,
+            instance_data_bytes,
+            instance_capacity_bytes,
             spawn_ms,
             flow_build.len(),
             flow_median,
@@ -188,9 +194,9 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             move_p95,
             move_max,
             move_ns_per_zombie,
-            geometry_median,
-            geometry_p95,
-            geometry_max,
+            instance_build_median,
+            instance_build_p95,
+            instance_build_max,
             csv_escape(&adapter_info.name),
             format!("{:?}", adapter_info.backend),
             buffer_initialization_ms,

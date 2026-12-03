@@ -1,7 +1,4 @@
-use crate::{
-    mesh::Vertex,
-    world::{BlockId, BlockPos, World, WorldConfig},
-};
+use crate::world::{BlockId, BlockPos, World, WorldConfig};
 use glam::{Vec2, Vec3};
 use std::{
     cmp::Reverse,
@@ -15,7 +12,6 @@ const GRID_SPACING: f32 = 4.0;
 const FLOW_REFRESH: Duration = Duration::from_millis(250);
 const ZOMBIE_SPEED: f32 = 3.0;
 const ZOMBIE_RADIUS: f32 = 0.42;
-const DISC_SEGMENTS: usize = 12;
 pub const MAX_ZOMBIES: usize = 10_000;
 static NEXT_SPAWN_SEED: AtomicU32 = AtomicU32::new(0xA341_316C);
 const PLAYER_RADIUS: f32 = 0.62;
@@ -171,6 +167,26 @@ pub struct ZombieUpdateTimings {
     pub movement: Duration,
 }
 
+/// Dados compactos de uma unidade enviados ao renderer como uma instância.
+/// O layout é composto por sete f32 contíguos e ocupa 28 bytes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ZombieRenderInstance {
+    pub center: [f32; 3],
+    pub radius: f32,
+    pub color: [f32; 3],
+}
+
+impl ZombieRenderInstance {
+    fn new(center: Vec3, radius: f32, color: [f32; 3]) -> Self {
+        Self {
+            center: center.to_array(),
+            radius,
+            color,
+        }
+    }
+}
+
 /// Simulação compacta: os zumbis compartilham um único campo vetorial.
 /// Não há pathfinding individual, física de colisão ou alocação por entidade na GPU.
 pub struct ZombieSimulation {
@@ -289,46 +305,32 @@ impl ZombieSimulation {
         self.flow_field.directions.len()
     }
 
-    /// Converte todos os discos em uma única lista de triângulos para um único draw call.
-    pub fn build_vertices(&self, output: &mut Vec<Vertex>) {
+    /// Monta um registro compacto por entidade; a geometria do quad é gerada pela GPU.
+    pub fn build_render_instances(&self, output: &mut Vec<ZombieRenderInstance>) {
         output.clear();
-        output.reserve(self.zombies.len() * DISC_SEGMENTS * 3);
+        output.reserve(self.zombies.len());
         let green = [0.12, 0.88, 0.18];
 
-        for zombie in &self.zombies {
-            append_disc_vertices(output, zombie.position, ZOMBIE_RADIUS, green);
-        }
+        output.extend(self.zombies.iter().map(|zombie| {
+            ZombieRenderInstance::new(zombie.position, ZOMBIE_RADIUS, green)
+        }));
     }
 }
 
-/// Acrescenta o disco azul escuro que representa o jogador ao mesmo lote gráfico.
-pub fn append_player_disc(world: &World, target: Vec3, output: &mut Vec<Vertex>) {
+/// Acrescenta o marcador azul-escuro do jogador ao mesmo lote de instâncias.
+pub fn append_player_instance(
+    world: &World,
+    target: Vec3,
+    output: &mut Vec<ZombieRenderInstance>,
+) {
     let x = target.x.floor() as i32;
     let z = target.z.floor() as i32;
     let center = Vec3::new(target.x, surface_height(world, x, z) + 0.06, target.z);
-    append_disc_vertices(output, center, PLAYER_RADIUS, [0.025, 0.055, 0.22]);
-}
-
-fn append_disc_vertices(output: &mut Vec<Vertex>, center: Vec3, radius: f32, color: [f32; 3]) {
-    for segment in 0..DISC_SEGMENTS {
-        let angle_a = segment as f32 / DISC_SEGMENTS as f32 * TAU;
-        let angle_b = (segment + 1) as f32 / DISC_SEGMENTS as f32 * TAU;
-        let a = [
-            center.x + angle_a.cos() * radius,
-            center.y,
-            center.z + angle_a.sin() * radius,
-        ];
-        let b = [
-            center.x + angle_b.cos() * radius,
-            center.y,
-            center.z + angle_b.sin() * radius,
-        ];
-        let c = [center.x, center.y, center.z];
-        // Ordem anti-horária vista de cima: normal voltada para +Y.
-        output.push(Vertex::new(c, color));
-        output.push(Vertex::new(b, color));
-        output.push(Vertex::new(a, color));
-    }
+    output.push(ZombieRenderInstance::new(
+        center,
+        PLAYER_RADIUS,
+        [0.025, 0.055, 0.22],
+    ));
 }
 
 #[cfg(test)]
@@ -354,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn zombie_count_supports_ten_thousand_entities_and_batched_geometry() {
+    fn zombie_count_supports_ten_thousand_entities_and_compact_instances() {
         let config = WorldConfig {
             chunk_size: 8,
             layer_height: 4,
@@ -363,11 +365,16 @@ mod tests {
         let world = generate_world(config);
         let mut simulation =
             ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 10_000);
-        let mut vertices = Vec::new();
-        simulation.build_vertices(&mut vertices);
+        let mut instances = Vec::new();
+        simulation.build_render_instances(&mut instances);
 
         assert_eq!(simulation.count(), 10_000);
-        assert_eq!(vertices.len(), 10_000 * DISC_SEGMENTS * 3);
+        assert_eq!(instances.len(), 10_000);
+        assert_eq!(std::mem::size_of::<ZombieRenderInstance>(), 28);
+        assert_eq!(
+            instances.len() * std::mem::size_of::<ZombieRenderInstance>(),
+            280_000
+        );
         assert!(simulation.estimated_memory_bytes() >= 10_000 * 16);
         assert!(simulation.flow_field_cell_count() > 0);
     }
@@ -383,35 +390,32 @@ mod tests {
         let target = Vec3::new(4.0, 1.0, 4.0);
         let first = ZombieSimulation::new(&world, config, target, 8);
         let second = ZombieSimulation::new(&world, config, target, 8);
-        let mut first_vertices = Vec::new();
-        let mut second_vertices = Vec::new();
-        first.build_vertices(&mut first_vertices);
-        second.build_vertices(&mut second_vertices);
+        let mut first_instances = Vec::new();
+        let mut second_instances = Vec::new();
+        first.build_render_instances(&mut first_instances);
+        second.build_render_instances(&mut second_instances);
 
         assert!(
-            first_vertices
+            first_instances
                 .iter()
-                .zip(&second_vertices)
-                .any(|(first, second)| first.position != second.position)
+                .zip(&second_instances)
+                .any(|(first, second)| first.center != second.center)
         );
     }
 
     #[test]
-    fn player_disc_is_appended_as_a_dark_blue_single_batch() {
+    fn player_marker_is_appended_as_a_dark_blue_instance() {
         let config = WorldConfig {
             chunk_size: 8,
             layer_height: 4,
             chunk_radius: 1,
         };
         let world = generate_world(config);
-        let mut vertices = Vec::new();
-        append_player_disc(&world, Vec3::new(4.0, 1.0, 4.0), &mut vertices);
+        let mut instances = Vec::new();
+        append_player_instance(&world, Vec3::new(4.0, 1.0, 4.0), &mut instances);
 
-        assert_eq!(vertices.len(), DISC_SEGMENTS * 3);
-        assert!(
-            vertices
-                .iter()
-                .all(|vertex| vertex.color == [0.025, 0.055, 0.22])
-        );
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0].radius, PLAYER_RADIUS);
+        assert_eq!(instances[0].color, [0.025, 0.055, 0.22]);
     }
 }

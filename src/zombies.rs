@@ -174,6 +174,15 @@ pub struct ZombieUpdateTimings {
     pub collision_overlapping_pairs: usize,
 }
 
+/// Métricas do estágio de colisão, que pode ser medido sem avançar a navegação.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ZombieCollisionTimings {
+    pub spatial_grid_build: Duration,
+    pub collision: Duration,
+    pub candidate_pairs: usize,
+    pub overlapping_pairs: usize,
+}
+
 /// Dados compactos de uma unidade enviados ao renderer como uma instância.
 /// O layout é composto por sete f32 contíguos e ocupa 28 bytes.
 #[repr(C)]
@@ -419,9 +428,39 @@ impl ZombieSimulation {
             });
         }
 
+        Self::from_parts(flow_field, zombies, target)
+    }
+
+    /// Cria uma população nas posições informadas, limitado ao teto global de entidades.
+    /// É usado pelos benchmarks para montar distribuições espaciais determinísticas.
+    pub fn new_with_spawn_positions(
+        world: &World,
+        config: WorldConfig,
+        target: Vec3,
+        positions: &[Vec3],
+    ) -> Self {
+        let flow_field = FlowField::build(world, config, target);
+        let zombies = positions
+            .iter()
+            .take(MAX_ZOMBIES)
+            .enumerate()
+            .map(|(index, position)| Zombie {
+                position: Vec3::new(
+                    position.x,
+                    flow_field.height_at(position.x, position.z),
+                    position.z,
+                ),
+                speed: ZOMBIE_SPEED * (0.85 + (index % 31) as f32 / 100.0),
+            })
+            .collect();
+
+        Self::from_parts(flow_field, zombies, target)
+    }
+
+    fn from_parts(flow_field: FlowField, zombies: Vec<Zombie>, target: Vec3) -> Self {
         let mut spatial_grid = SpatialGrid::new(&flow_field);
         spatial_grid.rebuild(&zombies);
-        let collision_offsets = vec![Vec2::ZERO; count];
+        let collision_offsets = vec![Vec2::ZERO; zombies.len()];
 
         Self {
             zombies,
@@ -487,6 +526,21 @@ impl ZombieSimulation {
 
         let movement = movement_started.elapsed();
 
+        let collision_timings = self.update_collisions_profiled(delta_seconds);
+
+        ZombieUpdateTimings {
+            flow_field_build,
+            movement,
+            spatial_grid_build: collision_timings.spatial_grid_build,
+            collision: collision_timings.collision,
+            collision_candidate_pairs: collision_timings.candidate_pairs,
+            collision_overlapping_pairs: collision_timings.overlapping_pairs,
+        }
+    }
+
+    /// Executa somente o estágio de colisão, sem mover os agentes pelo Flow Field.
+    /// Permite isolar distribuições de teste sem alterar as regras de navegação.
+    pub fn update_collisions_profiled(&mut self, delta_seconds: f32) -> ZombieCollisionTimings {
         let grid_started = std::time::Instant::now();
         self.spatial_grid.rebuild(&self.zombies);
         let first_grid_build = grid_started.elapsed();
@@ -523,13 +577,11 @@ impl ZombieSimulation {
         self.spatial_grid.rebuild(&self.zombies);
         let spatial_grid_build = first_grid_build + final_grid_started.elapsed();
 
-        ZombieUpdateTimings {
-            flow_field_build,
-            movement,
+        ZombieCollisionTimings {
             spatial_grid_build,
             collision,
-            collision_candidate_pairs: collision_stats.candidate_pairs,
-            collision_overlapping_pairs: collision_stats.overlapping_pairs,
+            candidate_pairs: collision_stats.candidate_pairs,
+            overlapping_pairs: collision_stats.overlapping_pairs,
         }
     }
 
@@ -632,6 +684,28 @@ mod tests {
         assert!(simulation.estimated_memory_bytes() >= 10_000 * 16);
         assert!(simulation.flow_field_cell_count() > 0);
         assert_eq!(simulation.count_nearby(Vec3::ZERO, 100_000.0), 10_000);
+    }
+
+    #[test]
+    fn custom_spawn_positions_are_used_and_limited() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 2,
+        };
+        let world = generate_world(config);
+        let positions = [
+            Vec3::new(2.0, 99.0, 3.0),
+            Vec3::new(8.0, 99.0, 9.0),
+        ];
+        let simulation =
+            ZombieSimulation::new_with_spawn_positions(&world, config, Vec3::ZERO, &positions);
+
+        assert_eq!(simulation.count(), 2);
+        assert_eq!(simulation.zombies[0].position.x, 2.0);
+        assert_eq!(simulation.zombies[0].position.z, 3.0);
+        assert_ne!(simulation.zombies[0].position.y, 99.0);
+        assert_eq!(simulation.zombies[1].position.x, 8.0);
     }
 
     #[test]

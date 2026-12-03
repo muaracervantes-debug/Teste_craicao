@@ -5,6 +5,7 @@ mod logging;
 mod mesh;
 mod renderer;
 mod world;
+mod zombies;
 
 use winit::event_loop::{ControlFlow, EventLoop};
 

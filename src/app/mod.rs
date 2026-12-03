@@ -137,9 +137,9 @@ impl WorldSettingsMenu {
             self.select_all = false;
         }
 
+        let max_length = if self.focused_field == 3 { 5 } else { 4 };
         let value = self.focused_value_mut();
         for character in text.chars() {
-            let max_length = if self.focused_field == 3 { 5 } else { 4 };
             if character.is_ascii_digit() && value.len() < max_length {
                 value.push(character);
             }

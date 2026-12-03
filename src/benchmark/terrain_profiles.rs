@@ -186,7 +186,7 @@ fn is_solid(profile: Profile, x: i32, y: i32, z: i32, max_height: i32, seed: u32
         Profile::Flat => y < 16,
         Profile::RollingHills => {
             y < 12 + (hash3(x.div_euclid(3), 0, z.div_euclid(3), seed) % 45) as i32
-        },
+        }
         Profile::SteepRidges => {
             let distance = (x.rem_euclid(32) - 16).abs();
             let height = (62 - distance * 3 + (z.rem_euclid(16) / 4)).clamp(3, max_height);

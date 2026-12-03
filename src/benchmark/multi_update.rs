@@ -72,10 +72,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 // Todas as alterações são aplicadas antes de iniciar o cronômetro.
                 for edit in &edits {
                     if !world.set_block(edit.position, BlockId::Air) {
-                        return Err(format!(
-                            "Falha ao remover bloco em {:?}.",
-                            edit.position
-                        ));
+                        return Err(format!("Falha ao remover bloco em {:?}.", edit.position));
                     }
                 }
 
@@ -93,10 +90,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 // Restaura o mundo fora da região cronometrada.
                 for edit in &edits {
                     if !world.set_block(edit.position, BlockId::Ground) {
-                        return Err(format!(
-                            "Falha ao restaurar bloco em {:?}.",
-                            edit.position
-                        ));
+                        return Err(format!("Falha ao restaurar bloco em {:?}.", edit.position));
                     }
                 }
 
@@ -138,7 +132,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
         }
     }
 
-    csv.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
+    csv.flush()
+        .map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
     eprintln!("[benchmark-multi-update] resultados salvos em benchmark_multi_chunk_update.csv");
     Ok(())
 }
@@ -219,18 +214,13 @@ mod tests {
             let edits = select_edits(&world, chunk_size);
 
             assert_eq!(edits.len(), EDITED_CHUNKS_PER_BATCH);
-            let unique_chunks: HashSet<ChunkCoord> =
-                edits.iter().map(|edit| edit.coord).collect();
+            let unique_chunks: HashSet<ChunkCoord> = edits.iter().map(|edit| edit.coord).collect();
             assert_eq!(unique_chunks.len(), EDITED_CHUNKS_PER_BATCH);
 
             for edit in edits {
                 assert_eq!(world.get_block(edit.position), BlockId::Ground);
-                assert_eq!(
-                    edit.position.chunk_coord_with_size(chunk_size),
-                    edit.coord
-                );
-                let [local_x, _, local_z] =
-                    edit.position.local_coords_with_size(chunk_size);
+                assert_eq!(edit.position.chunk_coord_with_size(chunk_size), edit.coord);
+                let [local_x, _, local_z] = edit.position.local_coords_with_size(chunk_size);
                 assert!(local_x > 0 && local_x < (chunk_size - 1) as usize);
                 assert!(local_z > 0 && local_z < (chunk_size - 1) as usize);
             }

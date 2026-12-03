@@ -44,6 +44,7 @@ fn main() {
                 | "--benchmark-memory"
                 | "--benchmark-gpu"
                 | "--benchmark-zombies"
+                | "--benchmark-zombie-grid"
                 | "--benchmark-all"
         )
     });
@@ -74,6 +75,7 @@ fn main() {
             "--benchmark-memory" => benchmark::run_memory(repeats),
             "--benchmark-gpu" => benchmark::run_gpu(repeats),
             "--benchmark-zombies" => benchmark::run_zombies(repeats),
+            "--benchmark-zombie-grid" => benchmark::run_zombie_grid(repeats),
             "--benchmark-all" => benchmark::run_all(repeats),
             _ => unreachable!("Modo de benchmark filtrado anteriormente."),
         };

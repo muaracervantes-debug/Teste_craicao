@@ -32,6 +32,7 @@ fn main() {
             "--benchmark"
                 | "--benchmark-partial-update"
                 | "--benchmark-boundary-update"
+                | "--benchmark-multi-chunk-update"
                 | "--benchmark-parallel"
                 | "--benchmark-memory"
                 | "--benchmark-gpu"
@@ -54,6 +55,7 @@ fn main() {
             "--benchmark" => benchmark::run(repeats),
             "--benchmark-partial-update" => benchmark::run_partial_update(repeats),
             "--benchmark-boundary-update" => benchmark::run_boundary_update(repeats),
+            "--benchmark-multi-chunk-update" => benchmark::run_multi_chunk_update(repeats),
             "--benchmark-parallel" => benchmark::run_parallel(repeats),
             "--benchmark-memory" => benchmark::run_memory(repeats),
             "--benchmark-gpu" => benchmark::run_gpu(repeats),

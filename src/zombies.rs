@@ -679,20 +679,17 @@ mod tests {
             chunk_radius: 2,
         };
         let world = generate_world(config);
-        let mut simulation =
-            ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 2);
+        let mut simulation = ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 2);
 
         simulation.zombies[0].position = Vec3::new(2.0, 1.0, 2.0);
         simulation.zombies[1].position = Vec3::new(2.0, 1.0, 2.0);
         simulation.spatial_grid.rebuild(&simulation.zombies);
 
-        let stats = simulation
-            .spatial_grid
-            .accumulate_collision_offsets(
-                &simulation.zombies,
-                &mut simulation.collision_offsets,
-                COLLISION_RESPONSE_PER_60HZ_FRAME,
-            );
+        let stats = simulation.spatial_grid.accumulate_collision_offsets(
+            &simulation.zombies,
+            &mut simulation.collision_offsets,
+            COLLISION_RESPONSE_PER_60HZ_FRAME,
+        );
 
         assert_eq!(stats.overlapping_pairs, 1);
         assert!(simulation.collision_offsets[0].is_finite());

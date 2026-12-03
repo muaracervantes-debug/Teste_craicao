@@ -59,7 +59,7 @@ Quando um chunk entra ou sai, somente ele e seus seis vizinhos ortogonais são r
 
 ## Simulação de zumbis e Flow Field
 
-A simulação mantém os zumbis em um vetor contíguo de estruturas pequenas. Todos compartilham um único campo de navegação 2D, calculado a partir do centro da câmera. O campo usa células de 4 × 4 blocos e Dijkstra com oito vizinhos; a diferença de altura entre células adiciona custo ao deslocamento, favorecendo trajetos menos íngremes. O campo é atualizado em intervalos de 250 ms ou quando o alvo muda de célula. Cada zumbi consulta a direção pré-calculada e se move a velocidade própria, sem executar busca de caminho individual. A primeira versão não possui colisão entre zumbis nem obstáculos construídos.
+A simulação mantém os zumbis em um vetor contíguo de estruturas pequenas. Todos compartilham um único campo de navegação 2D, calculado a partir do centro da câmera. O campo usa células de 4 × 4 blocos e Dijkstra com oito vizinhos; a diferença de altura entre células adiciona custo ao deslocamento, favorecendo trajetos menos íngremes. O campo é atualizado em intervalos de 250 ms ou quando o alvo muda de célula. Cada zumbi consulta a direção pré-calculada e se move a velocidade própria, sem executar busca de caminho individual. A colisão entre zumbis usa a grade espacial e repulsão circular suave; ainda não há colisão com obstáculos construídos.
 
 A representação visual continua sendo um disco verde horizontal, mas sua geometria não é mais construída na CPU. Cada entidade gera um registro de instância de 28 bytes (centro, raio e cor); o vertex shader usa `vertex_index` para produzir os seis vértices de um quad compartilhado, e o fragment shader descarta os pixels fora do círculo. O renderer envia os registros em um único buffer de instâncias e executa uma chamada instanciada para a população. O marcador do jogador é outro registro no mesmo lote, com raio e cor azul-escura. Essa etapa ainda não utiliza Sprite Atlas ou texturas; preserva os discos sólidos para isolar o ganho do instancing.
 
@@ -86,7 +86,7 @@ A câmera atualiza somente o uniforme de transformação. A movimentação da c�
 ## Limitações intencionais desta versão
 
 - Sem edição de blocos pela interface/janela; a alteração programática via `World::set_block` é usada pelos benchmarks.
-- Sem personagem controlável independente, combate, colisões ou estruturas de gameplay; o disco azul-escuro é somente um marcador do centro da câmera e os zumbis existem como agentes de teste de navegação.
+- Sem personagem controlável independente, combate, colisão com o jogador ou interação com estruturas; o disco azul-escuro é somente um marcador do centro da câmera e os zumbis existem como agentes de teste de navegação.
 - Sem LOD ou Occlusion Culling.
 - Vértices armazenados em coordenadas de mundo em ponto flutuante; origem flutuante será considerada antes de ampliar o mundo para coordenadas muito distantes.
 

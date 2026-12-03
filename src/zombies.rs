@@ -10,7 +10,8 @@ const FLOW_REFRESH: Duration = Duration::from_millis(250);
 const ZOMBIE_SPEED: f32 = 3.0;
 const ZOMBIE_RADIUS: f32 = 0.42;
 const DISC_SEGMENTS: usize = 12;
-const MAX_ZOMBIES: usize = 5_000;
+pub const MAX_ZOMBIES: usize = 10_000;
+const PLAYER_RADIUS: f32 = 0.62;
 
 #[derive(Clone, Copy, Debug)]
 struct Zombie {
@@ -156,6 +157,13 @@ fn surface_height(world: &World, x: i32, z: i32) -> f32 {
     0.0
 }
 
+/// Tempos separados para localizar o custo do campo vetorial e do movimento das entidades.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ZombieUpdateTimings {
+    pub flow_field_build: Duration,
+    pub movement: Duration,
+}
+
 /// Simulação compacta: os zumbis compartilham um único campo vetorial.
 /// Não há pathfinding individual, física de colisão ou alocação por entidade na GPU.
 pub struct ZombieSimulation {
@@ -204,6 +212,18 @@ impl ZombieSimulation {
     }
 
     pub fn update(&mut self, world: &World, config: WorldConfig, target: Vec3, delta_seconds: f32) {
+        let _ = self.update_profiled(world, config, target, delta_seconds);
+    }
+
+    /// Atualiza o campo compartilhado quando necessário e move todas as entidades.
+    /// A instrumentação é reutilizada pelo benchmark para separar os dois custos.
+    pub fn update_profiled(
+        &mut self,
+        world: &World,
+        config: WorldConfig,
+        target: Vec3,
+        delta_seconds: f32,
+    ) -> ZombieUpdateTimings {
         self.flow_refresh = self
             .flow_refresh
             .saturating_add(Duration::from_secs_f32(delta_seconds.max(0.0)));
@@ -212,12 +232,19 @@ impl ZombieSimulation {
             (target.z / GRID_SPACING).floor() as i32,
         );
 
-        if self.flow_refresh >= FLOW_REFRESH || target_cell != self.last_target_cell {
+        let flow_field_build = if self.flow_refresh >= FLOW_REFRESH
+            || target_cell != self.last_target_cell
+        {
+            let started = std::time::Instant::now();
             self.flow_field = FlowField::build(world, config, target);
             self.flow_refresh = Duration::ZERO;
             self.last_target_cell = target_cell;
-        }
+            started.elapsed()
+        } else {
+            Duration::ZERO
+        };
 
+        let movement_started = std::time::Instant::now();
         for zombie in &mut self.zombies {
             let direction = self
                 .flow_field
@@ -228,6 +255,22 @@ impl ZombieSimulation {
                 .flow_field
                 .height_at(zombie.position.x, zombie.position.z);
         }
+
+        ZombieUpdateTimings {
+            flow_field_build,
+            movement: movement_started.elapsed(),
+        }
+    }
+
+    /// Memória aproximada dos dados próprios da simulação, sem o alocador.
+    pub fn estimated_memory_bytes(&self) -> usize {
+        self.zombies.capacity() * std::mem::size_of::<Zombie>()
+            + self.flow_field.surface_heights.capacity() * std::mem::size_of::<f32>()
+            + self.flow_field.directions.capacity() * std::mem::size_of::<Vec2>()
+    }
+
+    pub fn flow_field_cell_count(&self) -> usize {
+        self.flow_field.directions.len()
     }
 
     /// Converte todos os discos em uma única lista de triângulos para um único draw call.
@@ -237,28 +280,38 @@ impl ZombieSimulation {
         let green = [0.12, 0.88, 0.18];
 
         for zombie in &self.zombies {
-            let center = zombie.position;
-            let radius = ZOMBIE_RADIUS;
-            for segment in 0..DISC_SEGMENTS {
-                let angle_a = segment as f32 / DISC_SEGMENTS as f32 * TAU;
-                let angle_b = (segment + 1) as f32 / DISC_SEGMENTS as f32 * TAU;
-                let a = [
-                    center.x + angle_a.cos() * radius,
-                    center.y,
-                    center.z + angle_a.sin() * radius,
-                ];
-                let b = [
-                    center.x + angle_b.cos() * radius,
-                    center.y,
-                    center.z + angle_b.sin() * radius,
-                ];
-                let c = [center.x, center.y, center.z];
-                // Ordem anti-horária vista de cima: normal voltada para +Y.
-                output.push(Vertex::new(c, green));
-                output.push(Vertex::new(b, green));
-                output.push(Vertex::new(a, green));
-            }
+            append_disc_vertices(output, zombie.position, ZOMBIE_RADIUS, green);
         }
+    }
+}
+
+/// Acrescenta o disco azul escuro que representa o jogador ao mesmo lote gráfico.
+pub fn append_player_disc(world: &World, target: Vec3, output: &mut Vec<Vertex>) {
+    let x = target.x.floor() as i32;
+    let z = target.z.floor() as i32;
+    let center = Vec3::new(target.x, surface_height(world, x, z) + 0.06, target.z);
+    append_disc_vertices(output, center, PLAYER_RADIUS, [0.025, 0.055, 0.22]);
+}
+
+fn append_disc_vertices(output: &mut Vec<Vertex>, center: Vec3, radius: f32, color: [f32; 3]) {
+    for segment in 0..DISC_SEGMENTS {
+        let angle_a = segment as f32 / DISC_SEGMENTS as f32 * TAU;
+        let angle_b = (segment + 1) as f32 / DISC_SEGMENTS as f32 * TAU;
+        let a = [
+            center.x + angle_a.cos() * radius,
+            center.y,
+            center.z + angle_a.sin() * radius,
+        ];
+        let b = [
+            center.x + angle_b.cos() * radius,
+            center.y,
+            center.z + angle_b.sin() * radius,
+        ];
+        let c = [center.x, center.y, center.z];
+        // Ordem anti-horária vista de cima: normal voltada para +Y.
+        output.push(Vertex::new(c, color));
+        output.push(Vertex::new(b, color));
+        output.push(Vertex::new(a, color));
     }
 }
 
@@ -285,18 +338,36 @@ mod tests {
     }
 
     #[test]
-    fn zombie_count_is_bounded_and_disc_geometry_is_batched() {
+    fn zombie_count_supports_ten_thousand_entities_and_batched_geometry() {
         let config = WorldConfig {
             chunk_size: 8,
             layer_height: 4,
             chunk_radius: 1,
         };
         let world = generate_world(config);
-        let mut simulation = ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 12);
+        let mut simulation =
+            ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 10_000);
         let mut vertices = Vec::new();
         simulation.build_vertices(&mut vertices);
 
-        assert_eq!(simulation.count(), 12);
-        assert_eq!(vertices.len(), 12 * DISC_SEGMENTS * 3);
+        assert_eq!(simulation.count(), 10_000);
+        assert_eq!(vertices.len(), 10_000 * DISC_SEGMENTS * 3);
+        assert!(simulation.estimated_memory_bytes() >= 10_000 * 16);
+        assert!(simulation.flow_field_cell_count() > 0);
+    }
+
+    #[test]
+    fn player_disc_is_appended_as_a_dark_blue_single_batch() {
+        let config = WorldConfig {
+            chunk_size: 8,
+            layer_height: 4,
+            chunk_radius: 1,
+        };
+        let world = generate_world(config);
+        let mut vertices = Vec::new();
+        append_player_disc(&world, Vec3::new(4.0, 1.0, 4.0), &mut vertices);
+
+        assert_eq!(vertices.len(), DISC_SEGMENTS * 3);
+        assert!(vertices.iter().all(|vertex| vertex.color == [0.025, 0.055, 0.22]));
     }
 }

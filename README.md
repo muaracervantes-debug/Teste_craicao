@@ -131,6 +131,16 @@ O bloco é removido junto à face positiva de X. O teste reconstrói a malha do 
 
 Ambos os testes executam Face Culling, Greedy Meshing, Binary Greedy Meshing e SBGM e registram a quantidade de repetições, de chunks reconstruídos, tempo mediano, vértices, triângulos e memória estimada da geometria.
 
+**3. Atualizações frequentes em vários chunks:**
+
+```powershell
+cargo run --release -- --benchmark-multi-chunk-update --repeats 20
+```
+
+O teste aplica um lote de 16 alterações de blocos, distribuídas por 16 chunks distintos da região carregada. Em seguida, reconstrói as 16 malhas afetadas. O processo é repetido para chunks de 8, 16 e 32 blocos por eixo e para os quatro algoritmos. A geração do mundo, as alterações e a restauração dos blocos ficam fora do intervalo cronometrado; a medição cobre a reconstrução das 16 malhas. O resultado é salvo em `benchmark_multi_chunk_update.csv`.
+
+Esse cenário representa uma sequência de edições que atinge vários chunks antes da reconstrução, permitindo comparar o custo de atualizar uma região dispersa em vez de reconstruir apenas um chunk isolado. As edições são feitas no interior dos chunks, portanto o teste não inclui a invalidação de chunks vizinhos por mudanças em fronteiras.
+
 ### Benchmark de construção paralela
 
 Para comparar a construção das malhas com diferentes quantidades de threads:
@@ -205,7 +215,7 @@ O valor `heightmap` também pode ser usado em `TERRAIN_MODE`. O padrão de altur
 
 O relatório `benchmark_report.json` inclui um objeto `terrain` com modo, seed e altura máxima, além de um objeto `world` com dimensões físicas, volume em voxels e a confirmação de que os limites são iguais nas comparações de tamanho de chunk.
 
-Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela, medição de RAM e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os seis resultados são gravados em CSV na pasta raiz.
+Esse comando executa todos os benchmarks: geração e malhagem completa, atualização parcial, atualização de fronteira, construção paralela, medição de RAM e atualização CPU + GPU. O benchmark GPU usa o adaptador disponível e encerra com código de erro caso não consiga inicializar ou concluir o teste. Os sete resultados são gravados em CSV na pasta raiz.
 
 ### Executar toda a validação com um comando
 
@@ -221,12 +231,12 @@ O script `test-all.ps1` executa, em sequência:
 2. Testes automatizados com `cargo test --all-targets`.
 3. Verificação de compilação com `cargo check --all-targets`.
 4. Build Release para Windows.
-5. Todos os seis conjuntos de benchmarks, incluindo RAM e GPU.
+5. Todos os sete conjuntos de benchmarks, incluindo RAM e GPU.
 6. Consolidação dos resultados e validação de um único relatório JSON.
 
-O resultado final é `benchmark_report.json`. Ele possui seções independentes para `full_meshing`, `partial_update`, `boundary_update`, `parallel_meshing`, `ram_usage` e `gpu_update`. Cada seção preserva as colunas do benchmark original, com números armazenados como números JSON (não como texto). O arquivo também inclui versão do formato, horário UTC, repetições, algoritmos, informações do hardware disponíveis e estado das etapas de validação. Assim, os dados de benchmarks diferentes não são misturados em uma tabela com colunas incompatíveis.
+O resultado final é `benchmark_report.json`. Ele possui seções independentes para `full_meshing`, `partial_update`, `boundary_update`, `multi_chunk_update`, `parallel_meshing`, `ram_usage` e `gpu_update`. Cada seção preserva as colunas do benchmark original, com números armazenados como números JSON (não como texto). O arquivo também inclui versão do formato, horário UTC, repetições, algoritmos, informações do hardware disponíveis e estado das etapas de validação. Assim, os dados de benchmarks diferentes não são misturados em uma tabela com colunas incompatíveis.
 
-Os seis CSVs são usados apenas como arquivos intermediários: depois que o JSON é criado e reaberto com sucesso, o script os remove. Se uma etapa falhar antes da consolidação, os CSVs já produzidos são mantidos para diagnóstico. O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
+Os sete CSVs são usados apenas como arquivos intermediários: depois que o JSON é criado e reaberto com sucesso, o script os remove. Se uma etapa falhar antes da consolidação, os CSVs já produzidos são mantidos para diagnóstico. O script para na primeira etapa que retornar erro. O parâmetro `-Repeats` controla as repetições dos benchmarks e aceita valores de 1 a 1000 (padrão: 20). A formatação automática pode alterar arquivos Rust localmente. O teste GPU exige um adaptador gráfico compatível.
 
 Os comandos de benchmark executados individualmente continuam produzindo seus CSVs próprios. O relatório único é gerado pelo script `test-all.ps1`.
 
@@ -272,7 +282,7 @@ Não existe personagem no mundo: os controles movem somente a câmera de inspeç
 - `src/renderer`: câmera, pipelines wgpu e buffers por chunk.
 - `src/app`: inicialização, janela, entrada e ciclo principal.
 - `src/benchmark.rs`: benchmark reproduzível das etapas de CPU.
-- `src/benchmark/updates.rs`: benchmarks de atualização parcial e de fronteira.
+- `src/benchmark/updates.rs`: benchmarks de atualização parcial e de fronteira.\n- `src/benchmark/multi_update.rs`: benchmark de atualizações em lote distribuídas por vários chunks.
 - `src/benchmark/parallel.rs`: comparação da construção sequencial e paralela.
 - `src/debug`: métricas apresentadas na janela.
 - `src/shaders`: shaders WGSL do terreno e da interface.

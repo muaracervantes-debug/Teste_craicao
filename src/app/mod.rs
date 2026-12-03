@@ -29,7 +29,7 @@ use crate::{
         ChunkCoord, ChunkStore, ChunkWorkerPool, MAX_CHUNK_RADIUS, TerrainMode, World, WorldConfig,
         WorldSettingsSnapshot, generate_chunk, load_world_settings, save_world_settings,
     },
-    zombies::ZombieSimulation,
+    zombies::{append_player_disc, ZombieSimulation, MAX_ZOMBIES},
 };
 
 const METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -39,17 +39,19 @@ struct WorldSettingsMenu {
     layer_height: String,
     chunk_size: String,
     chunk_radius: String,
+    zombie_count: String,
     focused_field: usize,
     select_all: bool,
     error: Option<String>,
 }
 
 impl WorldSettingsMenu {
-    fn from_config(config: WorldConfig) -> Self {
+    fn from_config(config: WorldConfig, zombie_count: usize) -> Self {
         Self {
             layer_height: config.layer_height.to_string(),
             chunk_size: config.chunk_size.to_string(),
             chunk_radius: config.chunk_radius.to_string(),
+            zombie_count: zombie_count.to_string(),
             focused_field: 0,
             select_all: true,
             error: None,
@@ -77,7 +79,18 @@ impl WorldSettingsMenu {
         })
     }
 
-    fn visual(&self) -> MenuVisual {
+    fn parse_zombie_count(&self) -> Result<usize, String> {
+        let count = self
+            .zombie_count
+            .parse::<usize>()
+            .map_err(|_| "QUANTIDADE DE ZUMBIS INVALIDA. DIGITE UM NUMERO.".to_owned())?;
+        if count > MAX_ZOMBIES {
+            return Err(format!("O LIMITE ATUAL E DE {MAX_ZOMBIES} ZUMBIS."));
+        }
+        Ok(count)
+    }
+
+    fn visual(&self, show_chunk_grid: bool) -> MenuVisual {
         let preview = self.parse_config().ok();
         let (total_chunks, solid_blocks, storage_mib) = match preview {
             Some(config) => (
@@ -92,6 +105,8 @@ impl WorldSettingsMenu {
             layer_height: self.layer_height.clone(),
             chunk_size: self.chunk_size.clone(),
             chunk_radius: self.chunk_radius.clone(),
+            zombie_count: self.zombie_count.clone(),
+            show_chunk_grid,
             focused_field: self.focused_field,
             select_all: self.select_all,
             total_chunks,
@@ -105,12 +120,13 @@ impl WorldSettingsMenu {
         match self.focused_field {
             0 => &mut self.layer_height,
             1 => &mut self.chunk_size,
-            _ => &mut self.chunk_radius,
+            2 => &mut self.chunk_radius,
+            _ => &mut self.zombie_count,
         }
     }
 
     fn focus_next(&mut self) {
-        self.focused_field = (self.focused_field + 1) % 3;
+        self.focused_field = (self.focused_field + 1) % 4;
         self.select_all = true;
         self.error = None;
     }
@@ -123,7 +139,8 @@ impl WorldSettingsMenu {
 
         let value = self.focused_value_mut();
         for character in text.chars() {
-            if character.is_ascii_digit() && value.len() < 4 {
+            let max_length = if self.focused_field == 3 { 5 } else { 4 };
+            if character.is_ascii_digit() && value.len() < max_length {
                 value.push(character);
             }
         }
@@ -187,6 +204,7 @@ struct State {
     request_order: Vec<ChunkCoord>,
     stream_generation: u64,
     menu: Option<WorldSettingsMenu>,
+    show_chunk_grid: bool,
     cursor_position: PhysicalPosition<f64>,
 }
 
@@ -335,7 +353,7 @@ impl State {
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(500)
-            .min(5_000);
+            .min(MAX_ZOMBIES);
         let zombies = ZombieSimulation::new(&world, config, camera.target(), zombie_count);
         logging::info(format!(
             "Simulação de zumbis: {zombie_count} entidades; navegação por Flow Field."
@@ -405,7 +423,7 @@ impl State {
             renderer,
             world,
             zombies,
-            zombie_vertices: Vec::with_capacity(zombie_count * 36),
+            zombie_vertices: Vec::with_capacity(zombie_count * 36 + 36),
             camera,
             input: InputState::default(),
             size,
@@ -435,6 +453,7 @@ impl State {
             request_order: Self::build_chunk_request_order(config, stream_center),
             stream_generation: 0,
             menu: None,
+            show_chunk_grid: true,
             cursor_position: PhysicalPosition::new(0.0, 0.0),
         };
 
@@ -596,7 +615,7 @@ impl State {
 
     fn open_menu(&mut self) {
         self.input.clear();
-        self.menu = Some(WorldSettingsMenu::from_config(self.config));
+        self.menu = Some(WorldSettingsMenu::from_config(self.config, self.zombies.count()));
         self.last_frame = Instant::now();
         logging::info("Simulacao pausada; menu de configuracao aberto.");
     }
@@ -643,6 +662,14 @@ impl State {
                     menu.error = None;
                 }
             }
+            Some(MenuTarget::ToggleGrid) => {
+                self.show_chunk_grid = !self.show_chunk_grid;
+                self.renderer.set_chunk_borders_visible(self.show_chunk_grid);
+                logging::info(format!(
+                    "Grade de chunks {}.",
+                    if self.show_chunk_grid { "ativada" } else { "desativada" }
+                ));
+            }
             Some(MenuTarget::Apply) => self.apply_menu_settings(),
             Some(MenuTarget::Cancel) => self.close_menu(),
             None => {}
@@ -663,108 +690,131 @@ impl State {
                 return;
             }
         };
-
         if let Err(error) = config.validate() {
             if let Some(menu) = self.menu.as_mut() {
                 menu.error = Some(error);
             }
             return;
         }
+        let zombie_count = match menu.parse_zombie_count() {
+            Ok(count) => count,
+            Err(error) => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.error = Some(error);
+                }
+                return;
+            }
+        };
 
-        logging::info(format!(
-            "Reconstruindo mundo: raio {}, chunk {}, altura {}, malha {}.",
-            config.chunk_radius,
-            config.chunk_size,
-            config.layer_height,
-            self.mesh_mode.as_str()
-        ));
+        let world_changed = config != self.config;
+        let zombies_changed = zombie_count != self.zombies.count();
 
-        // Persiste os chunks atuais antes de descartar ou trocar a configuração do mundo.
-        self.save_loaded_chunks();
+        if world_changed {
+            logging::info(format!(
+                "Reconstruindo mundo: raio {}, chunk {}, altura {}, malha {}.",
+                config.chunk_radius,
+                config.chunk_size,
+                config.layer_height,
+                self.mesh_mode.as_str()
+            ));
 
-        // Descarta solicitações antigas; resultados atrasados são filtrados pelo número de geração.
-        self.stream_generation = self.stream_generation.wrapping_add(1);
-        self.streamer.cancel_pending();
-        self.pending_chunks.clear();
+            self.save_loaded_chunks();
+            self.stream_generation = self.stream_generation.wrapping_add(1);
+            self.streamer.cancel_pending();
+            self.pending_chunks.clear();
 
-        // Libera primeiro os buffers e os dados antigos para reduzir o pico de memória.
-        self.renderer.clear_chunks();
-        let old_world = std::mem::replace(&mut self.world, World::empty(config));
-        drop(old_world);
+            self.renderer.clear_chunks();
+            let old_world = std::mem::replace(&mut self.world, World::empty(config));
+            drop(old_world);
 
-        self.stream_center = self.camera.target_chunk(config.chunk_size);
-        self.desired_chunks = Self::build_desired_chunks(config, self.stream_center);
-        self.request_order = Self::build_chunk_request_order(config, self.stream_center);
-        self.chunk_store = ChunkStore::new(
-            &self.save_root,
-            config,
-            self.terrain_mode,
-            self.terrain_seed,
-        );
-        let generation_started = Instant::now();
-        let (new_world, restored_chunks, invalid_saved_chunks) = load_or_generate_region(
-            config,
-            self.stream_center,
-            self.terrain_mode,
-            self.terrain_seed,
-            &self.chunk_store,
-        );
-        self.world = new_world;
-        let generation_time = generation_started.elapsed();
-        logging::info(format!(
-            "Após reconfiguração: {restored_chunks} chunks restaurados; {invalid_saved_chunks} arquivos inválidos ignorados."
-        ));
+            self.stream_center = self.camera.target_chunk(config.chunk_size);
+            self.desired_chunks = Self::build_desired_chunks(config, self.stream_center);
+            self.request_order = Self::build_chunk_request_order(config, self.stream_center);
+            self.chunk_store = ChunkStore::new(
+                &self.save_root,
+                config,
+                self.terrain_mode,
+                self.terrain_seed,
+            );
 
-        let meshing_started = Instant::now();
-        let mut triangles = 0usize;
-        let mut mesh_cpu_bytes = 0usize;
-        let mut upload_time = Duration::ZERO;
+            let generation_started = Instant::now();
+            let (new_world, restored_chunks, invalid_saved_chunks) = load_or_generate_region(
+                config,
+                self.stream_center,
+                self.terrain_mode,
+                self.terrain_seed,
+                &self.chunk_store,
+            );
+            self.world = new_world;
+            let generation_time = generation_started.elapsed();
+            logging::info(format!(
+                "Após reconfiguração: {restored_chunks} chunks restaurados; {invalid_saved_chunks} arquivos inválidos ignorados."
+            ));
 
-        for chunk in self.world.chunks() {
-            let mesh = ChunkMesh::build_with_mode(chunk, &self.world, self.mesh_mode);
-            triangles += mesh.triangle_count();
-            mesh_cpu_bytes += mesh.vertices.len() * std::mem::size_of::<crate::mesh::Vertex>()
-                + mesh.indices.len() * std::mem::size_of::<u32>();
+            let meshing_started = Instant::now();
+            let mut triangles = 0usize;
+            let mut mesh_cpu_bytes = 0usize;
+            let mut upload_time = Duration::ZERO;
 
-            let upload_started = Instant::now();
+            for chunk in self.world.chunks() {
+                let mesh = ChunkMesh::build_with_mode(chunk, &self.world, self.mesh_mode);
+                triangles += mesh.triangle_count();
+                mesh_cpu_bytes += mesh.vertices.len() * std::mem::size_of::<crate::mesh::Vertex>()
+                    + mesh.indices.len() * std::mem::size_of::<u32>();
+
+                let upload_started = Instant::now();
+                self.renderer
+                    .upload_chunk(&self.device, &self.queue, chunk.coord(), &mesh);
+                upload_time += upload_started.elapsed();
+            }
+
+            let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
+            let borders_started = Instant::now();
             self.renderer
-                .upload_chunk(&self.device, &self.queue, chunk.coord(), &mesh);
-            upload_time += upload_started.elapsed();
+                .set_chunk_borders(&self.device, config, self.stream_center);
+            self.renderer.set_chunk_borders_visible(self.show_chunk_grid);
+            let borders_time = borders_started.elapsed();
+            self.config = config;
+            self.save_world_settings();
+
+            logging::info(format!(
+                "Grade de bordas reconstruída em {:.2} ms.",
+                borders_time.as_secs_f64() * 1000.0
+            ));
+            logging::info(format!(
+                "Novo mundo pronto: {} chunks; geração {:.2} ms; malhas {:.2} ms; upload {:.2} ms; {} triângulos; malhas CPU {} bytes; buffers GPU {} bytes.",
+                self.world.chunk_count(),
+                generation_time.as_secs_f64() * 1000.0,
+                meshing_time.as_secs_f64() * 1000.0,
+                upload_time.as_secs_f64() * 1000.0,
+                triangles,
+                mesh_cpu_bytes,
+                self.renderer.gpu_memory_bytes(),
+            ));
         }
 
-        let meshing_time = meshing_started.elapsed().saturating_sub(upload_time);
-        let borders_started = Instant::now();
-        self.renderer
-            .set_chunk_borders(&self.device, config, self.stream_center);
-        let borders_time = borders_started.elapsed();
-        self.config = config;
-        self.zombies = ZombieSimulation::new(
-            &self.world,
-            self.config,
-            self.camera.target(),
-            self.zombies.count(),
-        );
-        self.zombie_vertices = Vec::with_capacity(self.zombies.count() * 36);
-        self.save_world_settings();
+        if world_changed || zombies_changed {
+            let spawn_started = Instant::now();
+            self.zombies = ZombieSimulation::new(
+                &self.world,
+                self.config,
+                self.camera.target(),
+                zombie_count,
+            );
+            self.zombie_vertices = Vec::with_capacity(zombie_count * 36 + 36);
+            self.zombies.build_vertices(&mut self.zombie_vertices);
+            append_player_disc(&self.world, self.camera.target(), &mut self.zombie_vertices);
+            self.renderer
+                .update_zombies(&self.device, &self.queue, &self.zombie_vertices);
+            logging::info(format!(
+                "População recriada: {zombie_count} zumbis; entidades antigas descartadas; spawn e campo inicial em {:.2} ms.",
+                spawn_started.elapsed().as_secs_f64() * 1000.0
+            ));
+        }
 
         if let Some(menu) = self.menu.as_mut() {
-            *menu = WorldSettingsMenu::from_config(config);
+            *menu = WorldSettingsMenu::from_config(self.config, zombie_count);
         }
-
-        logging::info(format!(
-            "Grade de bordas reconstruida em {:.2} ms.",
-            borders_time.as_secs_f64() * 1000.0
-        ));
-        logging::info(format!(
-            "Novo mundo pronto: {} chunks; geracao {:.2} ms; malhas {:.2} ms; upload {:.2} ms; {} triangulos; malhas CPU {} bytes; buffers GPU {} bytes.",
-            self.world.chunk_count(),
-            generation_time.as_secs_f64() * 1000.0,
-            meshing_time.as_secs_f64() * 1000.0,
-            upload_time.as_secs_f64() * 1000.0,
-            triangles,
-            mesh_cpu_bytes,
-            self.renderer.gpu_memory_bytes(),
-        ));
 
         self.update_window_title(self.fps);
         self.window.request_redraw();
@@ -948,6 +998,7 @@ impl State {
                 delta_seconds,
             );
             self.zombies.build_vertices(&mut self.zombie_vertices);
+            append_player_disc(&self.world, self.camera.target(), &mut self.zombie_vertices);
             self.renderer
                 .update_zombies(&self.device, &self.queue, &self.zombie_vertices);
         }
@@ -1012,7 +1063,10 @@ impl State {
             .camera
             .view_projection(self.size.width, self.size.height);
         let hud_lines = self.hud_lines();
-        let menu_visual = self.menu.as_ref().map(WorldSettingsMenu::visual);
+        let menu_visual = self
+            .menu
+            .as_ref()
+            .map(|menu| menu.visual(self.show_chunk_grid));
 
         self.renderer.draw(
             &self.device,

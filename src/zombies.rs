@@ -9,6 +9,7 @@ use std::{
 };
 
 const GRID_SPACING: f32 = 4.0;
+const SPATIAL_CELL_SIZE: f32 = 4.0;
 const FLOW_REFRESH: Duration = Duration::from_millis(250);
 const ZOMBIE_SPEED: f32 = 3.0;
 const ZOMBIE_RADIUS: f32 = 0.42;
@@ -165,6 +166,7 @@ fn surface_height(world: &World, x: i32, z: i32) -> f32 {
 pub struct ZombieUpdateTimings {
     pub flow_field_build: Duration,
     pub movement: Duration,
+    pub spatial_grid_build: Duration,
 }
 
 /// Dados compactos de uma unidade enviados ao renderer como uma instância.
@@ -187,6 +189,65 @@ impl ZombieRenderInstance {
     }
 }
 
+/// Grade uniforme 2D: células guardam índices no vetor contíguo de entidades.
+struct SpatialGrid {
+    min_x: f32,
+    min_z: f32,
+    width: usize,
+    height: usize,
+    cells: Vec<Vec<usize>>,
+}
+
+impl SpatialGrid {
+    fn new(flow: &FlowField) -> Self {
+        let width = (((flow.width.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE).ceil() as usize + 1;
+        let height = (((flow.height.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE).ceil() as usize + 1;
+        Self {
+            min_x: flow.min_x,
+            min_z: flow.min_z,
+            width,
+            height,
+            cells: (0..width * height).map(|_| Vec::new()).collect(),
+        }
+    }
+
+    fn cell_coords(&self, x: f32, z: f32) -> (usize, usize) {
+        let cx = ((x - self.min_x) / SPATIAL_CELL_SIZE).floor().clamp(0.0, (self.width - 1) as f32) as usize;
+        let cz = ((z - self.min_z) / SPATIAL_CELL_SIZE).floor().clamp(0.0, (self.height - 1) as f32) as usize;
+        (cx, cz)
+    }
+
+    fn rebuild(&mut self, zombies: &[Zombie]) {
+        for cell in &mut self.cells { cell.clear(); }
+        for (index, zombie) in zombies.iter().enumerate() {
+            let (x, z) = self.cell_coords(zombie.position.x, zombie.position.z);
+            self.cells[z * self.width + x].push(index);
+        }
+    }
+
+    fn count_nearby(&self, zombies: &[Zombie], position: Vec3, radius: f32) -> usize {
+        if radius <= 0.0 { return 0; }
+        let (min_x, min_z) = self.cell_coords(position.x - radius, position.z - radius);
+        let (max_x, max_z) = self.cell_coords(position.x + radius, position.z + radius);
+        let radius_squared = radius * radius;
+        let mut count = 0;
+        for z in min_z..=max_z {
+            for x in min_x..=max_x {
+                for &index in &self.cells[z * self.width + x] {
+                    let delta = zombies[index].position - position;
+                    if delta.x * delta.x + delta.z * delta.z <= radius_squared { count += 1; }
+                }
+            }
+        }
+        count
+    }
+
+    fn memory_bytes(&self) -> usize {
+        self.cells.capacity() * std::mem::size_of::<Vec<usize>>()
+            + self.cells.iter().map(|cell| cell.capacity() * std::mem::size_of::<usize>()).sum::<usize>()
+    }
+}
+
 /// Simulação compacta: os zumbis compartilham um único campo vetorial.
 /// Não há pathfinding individual, física de colisão ou alocação por entidade na GPU.
 pub struct ZombieSimulation {
@@ -194,6 +255,7 @@ pub struct ZombieSimulation {
     flow_field: FlowField,
     flow_refresh: Duration,
     last_target_cell: (i32, i32),
+    spatial_grid: SpatialGrid,
 }
 
 impl ZombieSimulation {
@@ -220,8 +282,12 @@ impl ZombieSimulation {
             });
         }
 
+        let mut spatial_grid = SpatialGrid::new(&flow_field);
+        spatial_grid.rebuild(&zombies);
+
         Self {
             zombies,
+            spatial_grid,
             flow_field,
             flow_refresh: Duration::ZERO,
             last_target_cell: (
@@ -279,10 +345,10 @@ impl ZombieSimulation {
                 .height_at(zombie.position.x, zombie.position.z);
         }
 
-        ZombieUpdateTimings {
-            flow_field_build,
-            movement: movement_started.elapsed(),
-        }
+        let movement = movement_started.elapsed();
+        let grid_started = std::time::Instant::now();
+        self.spatial_grid.rebuild(&self.zombies);
+        ZombieUpdateTimings { flow_field_build, movement, spatial_grid_build: grid_started.elapsed() }
     }
 
     /// Memória aproximada das entidades, sem metadados do alocador.
@@ -298,11 +364,15 @@ impl ZombieSimulation {
 
     /// Memória aproximada dos dados próprios da simulação, sem o alocador.
     pub fn estimated_memory_bytes(&self) -> usize {
-        self.entity_memory_bytes() + self.flow_field_memory_bytes()
+        self.entity_memory_bytes() + self.flow_field_memory_bytes() + self.spatial_grid.memory_bytes()
     }
 
     pub fn flow_field_cell_count(&self) -> usize {
         self.flow_field.directions.len()
+    }
+
+    pub fn count_nearby(&self, position: Vec3, radius: f32) -> usize {
+        self.spatial_grid.count_nearby(&self.zombies, position, radius)
     }
 
     /// Monta um registro compacto por entidade; a geometria do quad é gerada pela GPU.
@@ -377,6 +447,22 @@ mod tests {
         );
         assert!(simulation.estimated_memory_bytes() >= 10_000 * 16);
         assert!(simulation.flow_field_cell_count() > 0);
+        assert_eq!(simulation.count_nearby(Vec3::ZERO, 100_000.0), 10_000);
+    }
+
+    #[test]
+    fn spatial_grid_matches_exact_radius_scan() {
+        let config = WorldConfig { chunk_size: 8, layer_height: 4, chunk_radius: 2 };
+        let world = generate_world(config);
+        let simulation = ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 100);
+        let position = Vec3::new(4.0, 0.0, 4.0);
+        let expected = simulation.zombies.iter().filter(|zombie| {
+            let dx = zombie.position.x - position.x;
+            let dz = zombie.position.z - position.z;
+            dx * dx + dz * dz <= 64.0
+        }).count();
+        assert_eq!(simulation.count_nearby(position, 8.0), expected);
+        assert_eq!(simulation.count_nearby(position, 0.0), 0);
     }
 
     #[test]

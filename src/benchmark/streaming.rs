@@ -235,7 +235,9 @@ fn run_scenario(
 
     // Completa a última região, repetindo somente solicitações que tenham sido
     // rejeitadas. Isso evita que uma rejeição deixe o benchmark preso no timeout.
-    let final_offset = *path.last().expect("O percurso deve conter uma posição inicial.");
+    let final_offset = *path
+        .last()
+        .expect("O percurso deve conter uma posição inicial.");
     let final_desired = desired_region(shape, final_offset.0, final_offset.1);
     let final_set: HashSet<ChunkCoord> = final_desired.iter().copied().collect();
     let final_generation_started = Instant::now();
@@ -722,17 +724,16 @@ fn movement_path() -> Vec<(i32, i32)> {
         path.push((step * MOVE_CHUNKS_PER_STEP, 0));
     }
     for step in 1..=MOVEMENTS_PER_AXIS {
-        path.push((MOVEMENTS_PER_AXIS * MOVE_CHUNKS_PER_STEP, step * MOVE_CHUNKS_PER_STEP));
+        path.push((
+            MOVEMENTS_PER_AXIS * MOVE_CHUNKS_PER_STEP,
+            step * MOVE_CHUNKS_PER_STEP,
+        ));
     }
 
     path
 }
 
-fn desired_region(
-    shape: BenchmarkWorldShape,
-    offset_x: i32,
-    offset_z: i32,
-) -> Vec<ChunkCoord> {
+fn desired_region(shape: BenchmarkWorldShape, offset_x: i32, offset_z: i32) -> Vec<ChunkCoord> {
     let mut coords = Vec::with_capacity(shape.total_chunks());
     for y in 0..shape.chunks_y as i32 {
         for z in shape.min_chunk_z + offset_z..shape.min_chunk_z + offset_z + shape.chunks_z as i32

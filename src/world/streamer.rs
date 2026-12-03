@@ -194,10 +194,7 @@ impl ChunkWorkerPool {
                     .count()
             })
             .unwrap_or(0);
-        let active = self
-            .shared
-            .active_generation_jobs
-            .load(Ordering::Acquire);
+        let active = self.shared.active_generation_jobs.load(Ordering::Acquire);
         (queued, active)
     }
 

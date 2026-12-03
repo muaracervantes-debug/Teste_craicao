@@ -1,6 +1,6 @@
 # Arquitetura atual do protótipo
 
-Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chunks. O escopo ainda não inclui jogador, inimigos ou estruturas de gameplay; a geração pode ser plana ou usar um heightmap determinístico.
+Este documento descreve a arquitetura do protótipo técnico de mundo 3D em chunks. O escopo inclui zumbis como agentes de teste de navegação e um marcador visual para o jogador no centro da câmera. Ainda não há controle independente do personagem, combate ou estruturas de gameplay; a geração pode ser plana ou usar um heightmap determinístico.
 
 ## Responsabilidades
 
@@ -61,7 +61,7 @@ Quando um chunk entra ou sai, somente ele e seus seis vizinhos ortogonais são r
 
 A simulação mantém os zumbis em um vetor contíguo de estruturas pequenas. Todos compartilham um único campo de navegação 2D, calculado a partir do centro da câmera. O campo usa células de 4 × 4 blocos e Dijkstra com oito vizinhos; a diferença de altura entre células adiciona custo ao deslocamento, favorecendo trajetos menos íngremes. O campo é atualizado em intervalos de 250 ms ou quando o alvo muda de célula. Cada zumbi consulta a direção pré-calculada e se move a velocidade própria, sem executar busca de caminho individual. A primeira versão não possui colisão entre zumbis nem obstáculos construídos.
 
-A representação visual é um disco verde horizontal de 12 segmentos. Todos os triângulos são gerados em uma lista única e enviados para um buffer dinâmico; o renderer desenha a população inteira em uma chamada. A quantidade padrão é 500 e pode ser ajustada por `ZOMBIE_COUNT`, com limite de 5.000.
+A representação visual é um disco verde horizontal de 12 segmentos. Todos os triângulos são gerados em uma lista única e enviados para um buffer dinâmico; o renderer desenha a população inteira em uma chamada. A quantidade padrão é 500 e pode ser ajustada por `ZOMBIE_COUNT` ou pelo menu de pausa, com limite de 10.000. O menu permite substituir a população inteira por uma nova quantidade, sem reconstruir o mundo quando apenas esse campo é alterado. O marcador do jogador é um disco azul-escuro incluído no mesmo lote de vértices, separado visualmente dos discos verdes dos zumbis.
 
 ## Persistência
 
@@ -77,14 +77,18 @@ As bordas dos chunks são geradas separadamente como uma grade 3D de linhas, con
 
 Quando a configuração do mundo muda, o buffer da grade é reconstruído junto com as malhas. Sua memória é incluída na estimativa dos buffers de geometria da GPU.
 
-A câmera atualiza somente o uniforme de transformação. A movimentação da câmera não reconstrói as malhas nem a grade.
+A câmera atualiza somente o uniforme de transformação. A movimentação da câmera não reconstrói as malhas nem a grade. O menu de pausa permite ocultar ou exibir a grade sem recriar seu buffer.
 
 ## Limitações intencionais desta versão
 
 - Sem edição de blocos pela interface/janela; a alteração programática via `World::set_block` é usada pelos benchmarks.
-- Sem jogador, combate, colisões ou estruturas de gameplay; os zumbis existem apenas como agentes de teste de navegação.
+- Sem personagem controlável independente, combate, colisões ou estruturas de gameplay; o disco azul-escuro é somente um marcador do centro da câmera e os zumbis existem como agentes de teste de navegação.
 - Sem LOD ou Occlusion Culling.
 - Vértices armazenados em coordenadas de mundo em ponto flutuante; origem flutuante será considerada antes de ampliar o mundo para coordenadas muito distantes.
+
+## Benchmark dedicado de zumbis
+
+O comando `cargo run --release -- --benchmark-zombies --repeats N` executa cenários independentes com 100, 1.000 e 10.000 zumbis e grava `benchmark_zombies.csv`. O teste usa o mesmo `ZombieSimulation`, montagem de vértices, buffer dinâmico e pipeline wgpu do protótipo. Mede criação da população (incluindo o Flow Field inicial), reconstruções periódicas do campo, movimento por quadro, montagem da geometria CPU, alocação/capacidade dos vetores, upload para GPU, espera da fila e renderização offscreen. Registra medianas, p95 e máximos onde aplicável, memória estimada de entidades/campo, bytes da geometria, adaptador/backend e uma leitura pontual de RAM do processo. A renderização offscreen não mede janela, VSync, HUD ou apresentação e seu FPS equivalente não representa o FPS real do jogo. Esse benchmark é executado separadamente dos conjuntos de benchmark de chunks.
 
 ## Benchmark de geração e malhagem
 

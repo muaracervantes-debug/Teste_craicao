@@ -322,6 +322,67 @@ impl Renderer {
         self.gpu_memory_bytes + self.border_memory_bytes
     }
 
+    /// Renderiza apenas o terreno em uma textura offscreen. Usado pelo benchmark
+    /// gráfico para medir o mesmo pipeline sem janela, HUD ou sincronização de apresentação.
+    pub fn render_offscreen(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target_view: &wgpu::TextureView,
+        view_projection: Mat4,
+    ) -> wgpu::SubmissionIndex {
+        let camera_uniform = CameraUniform {
+            view_projection: view_projection.to_cols_array_2d(),
+        };
+        queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera_uniform));
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("chunk-world-offscreen-benchmark-encoder"),
+        });
+        {
+            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("chunk-world-offscreen-benchmark-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.42,
+                            g: 0.57,
+                            b: 0.66,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth.view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            render_pass.set_pipeline(&self.pipeline);
+            render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            for chunk in self.chunks.values() {
+                render_pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
+                render_pass.set_index_buffer(
+                    chunk.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                render_pass.draw_indexed(0..chunk.index_count, 0, 0..1);
+            }
+        }
+
+        queue.submit([encoder.finish()])
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,

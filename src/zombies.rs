@@ -669,7 +669,7 @@ impl ZombieSimulation {
 
         let movement = movement_started.elapsed();
 
-        let collision_timings = self.update_collisions_with_solver_profiled(Some(world), delta_seconds, CollisionSolver::Hybrid { iterations: 3 });
+        let collision_timings = self.update_collisions_internal(Some(world), delta_seconds, CollisionSolver::Hybrid { iterations: 3 }, false);
 
         ZombieUpdateTimings {
             flow_field_build,
@@ -687,9 +687,14 @@ impl ZombieSimulation {
 
     /// Resolve colisões entre agentes e com blocos Wall, quando o mundo é fornecido.
     pub fn update_collisions_with_solver_profiled(&mut self, world: Option<&World>, delta_seconds: f32, solver: CollisionSolver) -> ZombieCollisionTimings {
+        self.update_collisions_internal(world, delta_seconds, solver, true)
+    }
+
+    fn update_collisions_internal(&mut self, world: Option<&World>, delta_seconds: f32, solver: CollisionSolver, measure_residual: bool) -> ZombieCollisionTimings {
         let mut grid_time = Duration::ZERO;
         let mut collision_time = Duration::ZERO;
         let mut candidate_pairs = 0;
+        let mut overlaps_before_resolution = 0;
         let mut pressure_pairs = 0;
         let mut obstacle_contacts = 0;
         let iterations = match solver { CollisionSolver::Pbd { iterations } | CollisionSolver::Hybrid { iterations } => iterations.clamp(1, 8), _ => 1 };
@@ -707,10 +712,12 @@ impl ZombieSimulation {
                     let response = 1.0 - (1.0 - COLLISION_RESPONSE_PER_60HZ_FRAME).powf(frame_scale);
                     let stats = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, response);
                     candidate_pairs += stats.candidate_pairs;
+                    overlaps_before_resolution = stats.overlapping_pairs;
                 }
                 CollisionSolver::Pbd { .. } => {
                     let stats = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, 0.82);
                     candidate_pairs += stats.candidate_pairs;
+                    overlaps_before_resolution = stats.overlapping_pairs;
                 }
                 CollisionSolver::Pressure => {
                     pressure_pairs += self.spatial_grid.accumulate_pressure_offsets(&self.zombies, &mut self.collision_offsets, ZOMBIE_RADIUS * 3.0, 0.035 * frame_scale);
@@ -719,6 +726,7 @@ impl ZombieSimulation {
                     pressure_pairs += self.spatial_grid.accumulate_pressure_offsets(&self.zombies, &mut self.pressure_offsets, ZOMBIE_RADIUS * 3.0, 0.025 * frame_scale);
                     let stats = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, 0.82);
                     candidate_pairs += stats.candidate_pairs;
+                    overlaps_before_resolution = stats.overlapping_pairs;
                     for (offset, pressure) in self.collision_offsets.iter_mut().zip(&self.pressure_offsets) { *offset += *pressure; }
                 }
             }
@@ -736,13 +744,18 @@ impl ZombieSimulation {
         let final_grid_started = std::time::Instant::now();
         self.spatial_grid.rebuild(&self.zombies);
         grid_time += final_grid_started.elapsed();
-        let residual = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, 0.0);
-        self.collision_offsets.fill(Vec2::ZERO);
+        let overlapping_pairs = if measure_residual {
+            let residual = self.spatial_grid.accumulate_collision_offsets(&self.zombies, &mut self.collision_offsets, 0.0);
+            self.collision_offsets.fill(Vec2::ZERO);
+            residual.overlapping_pairs
+        } else {
+            overlaps_before_resolution
+        };
         ZombieCollisionTimings {
             spatial_grid_build: grid_time,
             collision: collision_time,
-            candidate_pairs: candidate_pairs.max(residual.candidate_pairs),
-            overlapping_pairs: residual.overlapping_pairs,
+            candidate_pairs,
+            overlapping_pairs,
             pressure_pairs,
             obstacle_contacts,
             solver_iterations: iterations,

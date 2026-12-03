@@ -26,7 +26,7 @@ cargo test --all-targets
 
 ## Simulação de zumbis
 
-A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes apenas consultam o vetor local e avançam, sem pathfinding individual ou colisão entre entidades. A geometria dos discos é consolidada em um único buffer e um único draw call. `ZOMBIE_COUNT` altera a quantidade, limitada a 5.000:
+A janela inicia com 500 zumbis (discos verdes horizontais) seguindo o centro da câmera por um Flow Field compartilhado. O campo é recalculado a cada 250 ms em uma grade com resolução de 4 blocos; a busca usa Dijkstra com custo adicional para mudanças de altura do terreno. Os agentes apenas consultam o vetor local e avançam, sem pathfinding individual ou colisão entre entidades. Cada disco usa 12 triângulos, e a geometria de toda a população é consolidada em um único buffer e um único draw call. `ZOMBIE_COUNT` altera a quantidade, limitada a 5.000:
 
 ```powershell
 $env:ZOMBIE_COUNT = "1000"

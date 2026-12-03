@@ -580,7 +580,11 @@ impl State {
                 self.pending_chunks.len(),
                 self.streamer.worker_count(),
             ),
-            format!("ZOMBIES {} | PATHFINDING FLOW FIELD | MOVEMENT {:.1} BLOCKS/S", self.zombies.count(), 3.0),
+            format!(
+                "ZOMBIES {} | PATHFINDING FLOW FIELD | MOVEMENT {:.1} BLOCKS/S",
+                self.zombies.count(),
+                3.0
+            ),
         ];
 
         if self.menu.is_some() {
@@ -937,9 +941,15 @@ impl State {
         if self.menu.is_none() {
             self.camera.update(&self.input, delta_seconds);
             self.update_chunk_streaming();
-            self.zombies.update(&self.world, self.config, self.camera.target(), delta_seconds);
+            self.zombies.update(
+                &self.world,
+                self.config,
+                self.camera.target(),
+                delta_seconds,
+            );
             self.zombies.build_vertices(&mut self.zombie_vertices);
-            self.renderer.update_zombies(&self.queue, &self.zombie_vertices);
+            self.renderer
+                .update_zombies(&self.queue, &self.zombie_vertices);
         }
         self.refresh_system_metrics(now);
         self.frames_since_title += 1;

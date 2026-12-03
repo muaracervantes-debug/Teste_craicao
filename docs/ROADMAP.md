@@ -18,7 +18,7 @@
 - [x] Benchmark de atualizações em lote distribuídas por 16 chunks distintos, comparando chunks 8, 16 e 32.
 - [x] Benchmark de construção e destruição de paredes em um chunk e atravessando fronteiras entre chunks.
 - [x] Benchmark de sete perfis geométricos: plano, colinas, cristas íngremes, terraços, cavernas, blocos aleatórios e xadrez 3D.
-- [x] Benchmark de streaming com deslocamento de região, pool real de workers, cancelamento de tarefas antigas e descarte de resultados obsoletos.
+- [x] Benchmark de streaming sob deslocamento rápido de quatro chunks por passo, comparando 1/2/4/8 workers e medindo fila, jobs ativos, cancelamentos, resultados obsoletos, latência por passo e drenagem final.
 - [x] Benchmark de renderização offscreen com o renderer e shader do protótipo, variando o número de chunks e os algoritmos.
 - [x] Teste prolongado de estabilidade com geração de regiões móveis, edição de blocos, reconstrução de malhas e amostragem de RAM.
 - [x] Benchmark de geração paralela de chunks e reconstrução paralela de malhas com 1, 2, 4 e 8 threads.

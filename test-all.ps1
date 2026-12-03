@@ -65,7 +65,7 @@ $BenchmarkSections = @(
     @{
         Key = "streaming"
         File = "benchmark_streaming.csv"
-        Description = "Moving-region streaming using the production worker pool, recording requests, cancellations, stale results and backlog."
+        Description = "High-speed moving-region streaming across 1/2/4/8 workers, recording queued/active workload, cancellations, stale results, per-step latency and final drain."
     },
     @{
         Key = "stability"
@@ -380,7 +380,7 @@ try {
 
     $Report = [ordered]@{
         format = "teste_craicao_benchmark_report"
-        schema_version = 5
+        schema_version = 6
         generated_at_utc = [DateTime]::UtcNow.ToString("o")
         project = "Teste_craicao"
         repetitions = $Repeats
@@ -409,7 +409,10 @@ try {
             ram_peak_is_sampled_process_resident_memory = $true
             gpu_memory_is_buffer_size_estimate_not_total_vram = $true
             same_physical_world_dimensions_for_chunk_size_comparisons = $true
-            note = "All chunk-size comparisons use the same 128 x 128 x world-height block region. CSV rows include world dimensions and chunk counts so the report can verify equivalent physical workloads."
+            streaming_uses_one_fixed_stress_trace_per_worker_count = $true
+            streaming_worker_counts = @(1, 2, 4, 8)
+            streaming_moves_four_chunks_per_step = $true
+            note = "All chunk-size comparisons use the same 128 x 128 x world-height block region. CSV rows include world dimensions and chunk counts so the report can verify equivalent physical workloads. Streaming runs one deterministic high-speed trace for each worker count; --repeats does not multiply that trace."
         }
         benchmarks = $Results
     }

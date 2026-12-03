@@ -1,6 +1,10 @@
 use std::{
     collections::VecDeque,
-    sync::{Arc, Condvar, Mutex, mpsc},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread::{self, JoinHandle},
 };
 
@@ -31,6 +35,7 @@ struct QueueState {
 struct SharedQueue {
     state: Mutex<QueueState>,
     ready: Condvar,
+    active_generation_jobs: AtomicUsize,
 }
 
 pub struct GeneratedChunk {
@@ -53,6 +58,7 @@ impl ChunkWorkerPool {
                 stopping: false,
             }),
             ready: Condvar::new(),
+            active_generation_jobs: AtomicUsize::new(0),
         });
         let (result_sender, result_receiver) = mpsc::channel();
         let mut workers = Vec::with_capacity(worker_count);
@@ -79,14 +85,24 @@ impl ChunkWorkerPool {
                             return;
                         }
 
-                        state.jobs.pop_front()
+                        let task = state.jobs.pop_front();
+                        if matches!(task.as_ref(), Some(WorkerTask::Generate(_))) {
+                            // Incrementa ainda sob o lock da fila para que uma leitura
+                            // de workload nunca observe fila vazia e zero tarefas ativas
+                            // entre a retirada do job e o início do processamento.
+                            shared_queue
+                                .active_generation_jobs
+                                .fetch_add(1, Ordering::AcqRel);
+                        }
+                        task
                     };
 
                     let Some(task) = task else {
                         continue;
                     };
+                    let is_generation = matches!(&task, WorkerTask::Generate(_));
 
-                    match task {
+                    let should_stop = match task {
                         WorkerTask::Generate(job) => {
                             let chunk = match job.store.load_chunk(job.config, job.coord) {
                                 Ok(Some(chunk)) => chunk,
@@ -110,15 +126,12 @@ impl ChunkWorkerPool {
                                 }
                             };
 
-                            if result_sender
+                            result_sender
                                 .send(GeneratedChunk {
                                     chunk,
                                     generation: job.generation,
                                 })
                                 .is_err()
-                            {
-                                return;
-                            }
                         }
                         WorkerTask::Save { store, chunk } => {
                             let coord = chunk.coord();
@@ -126,7 +139,17 @@ impl ChunkWorkerPool {
                                 eprintln!("Falha ao persistir chunk {coord:?}: {error}");
                             }
                             store.finish_pending_save(coord);
+                            false
                         }
+                    };
+
+                    if is_generation {
+                        shared_queue
+                            .active_generation_jobs
+                            .fetch_sub(1, Ordering::AcqRel);
+                    }
+                    if should_stop {
+                        return;
                     }
                 }
             }));
@@ -149,6 +172,28 @@ impl ChunkWorkerPool {
 
     pub fn worker_count(&self) -> usize {
         self.workers.len()
+    }
+
+    /// Retorna a quantidade de gerações ainda enfileiradas e em execução.
+    /// Usado pelo benchmark de streaming para medir a pressão real sobre o pool.
+    pub fn generation_workload(&self) -> (usize, usize) {
+        let queued = self
+            .shared
+            .state
+            .lock()
+            .map(|state| {
+                state
+                    .jobs
+                    .iter()
+                    .filter(|task| matches!(task, WorkerTask::Generate(_)))
+                    .count()
+            })
+            .unwrap_or(0);
+        let active = self
+            .shared
+            .active_generation_jobs
+            .load(Ordering::Acquire);
+        (queued, active)
     }
 
     pub fn request(

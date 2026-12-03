@@ -1,0 +1,197 @@
+use std::{fs::File, io::{BufWriter, Write}, time::{Duration, Instant}};
+use glam::{Mat4, Vec3, camera::rh};
+use sysinfo::{ProcessesToUpdate, System};
+use crate::{mesh::Vertex, renderer::Renderer, world::WorldConfig, zombies::ZombieSimulation};
+use super::BenchmarkTerrain;
+
+const COUNTS: [usize;  3] = [100, 1_000, 10_000];
+const FRAMES: usize = 30;
+const DT: f32 = 1.0 / 60.0;
+const WIDTH: u32 = 960;
+const HEIGHT: u32 = 540;
+const GPU_TIMEOUT: Duration = Duration::from_secs(60);
+
+pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), String> {
+    let config = terrain.apply_config(WorldConfig { chunk_size: 16, layer_height: 64, chunk_radius: 4 })?;
+    let shape = terrain.world_shape(config)?;
+    let world_started = Instant::now();
+    let world = terrain.generate_world(config)?;
+    let world_generation_ms = ms(world_started.elapsed());
+
+    let (instance, adapter, device, queue) = pollster::block_on(create_gpu())?;
+    let adapter_info = adapter.get_info();
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("zombie-benchmark-target"),
+        size: wgpu::Extent3d { width: WIDTH, height: HEIGHT, depth_or_array_layers: 1 },
+        mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[],
+    });
+    let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut renderer = Renderer::new(&device, wgpu::TextureFormat::Rgba8UnormSrgb, WIDTH, HEIGHT);
+    let view_projection = camera_matrix();
+
+    let file = File::create("benchmark_zombies.csv")
+        .map_err(|e| format!("Não foi possível criar benchmark_zombies.csv: {e}"))?;
+    let mut csv = BufWriter::new(file);
+    let header = "zombie_count,terrain_mode,terrain_seed,world_width_blocks,world_depth_blocks,world_height_blocks,total_chunks,world_generation_ms,repeats,measured_frames,flow_field_cells,simulation_memory_bytes,entity_memory_bytes,flow_field_memory_bytes,vertex_count,triangle_count,vertex_data_bytes,vertex_capacity_bytes,spawn_median_ms,flow_field_rebuild_count,flow_field_rebuild_median_ms,flow_field_rebuild_p95_ms,movement_median_ms,movement_p95_ms,movement_max_ms,movement_ns_per_zombie,geometry_median_ms,geometry_p95_ms,geometry_max_ms,gpu_adapter,gpu_backend,gpu_buffer_initialization_ms,gpu_upload_enqueue_median_ms,gpu_upload_submit_wait_median_ms,gpu_buffer_capacity_bytes,gpu_frame_median_ms,gpu_frame_p95_ms,equivalent_gpu_fps,process_ram_checkpoint_bytes";
+    writeln!(csv, "{header}").map_err(|e| format!("Erro ao escrever cabeçalho: {e}"))?;
+
+    let mut system = System::new();
+    let pid = sysinfo::get_current_pid().ok();
+
+    for count in COUNTS {
+        eprintln!("[benchmark-zombies] medindo {count} zumbis.");
+        let mut spawn_samples = Vec::with_capacity(repeats);
+        let mut simulation = None;
+        for _ in 0..repeats {
+            let started = Instant::now();
+            let next = ZombieSimulation::new(&world, config, Vec3::ZERO, count);
+            spawn_samples.push(started.elapsed());
+            simulation = Some(next);
+        }
+        let mut simulation = simulation.ok_or_else(|| "Repetições deve ser maior que zero.".to_owned())?;
+
+        let mut movement = Vec::with_capacity(FRAMES);
+        let mut flow_build = Vec::new();
+        let mut geometry = Vec::with_capacity(FRAMES);
+        let mut vertices = Vec::with_capacity(count * 36);
+        for frame in 0..FRAMES {
+            let timings = simulation.update_profiled(&world, config, Vec3::ZERO, DT);
+            movement.push(timings.movement);
+            if !timings.flow_field_build.is_zero() { flow_build.push(timings.flow_field_build); }
+            let started = Instant::now();
+            simulation.build_vertices(&mut vertices);
+            geometry.push(started.elapsed());
+            if (frame + 1) % 10 == 0 {
+                eprintln!("[benchmark-zombies] {count}: {}/{} quadros", frame + 1, FRAMES);
+            }
+        }
+
+        let vertex_count = vertices.len();
+        let triangle_count = vertex_count / 3;
+        let vertex_data_bytes = vertex_count * std::mem::size_of::<Vertex>();
+        let vertex_capacity_bytes = vertices.capacity() * std::mem::size_of::<Vertex>();
+        let entity_bytes = simulation.entity_memory_bytes();
+        let flow_bytes = simulation.flow_field_memory_bytes();
+        let simulation_bytes = simulation.estimated_memory_bytes();
+        let flow_cells = simulation.flow_field_cell_count();
+
+        // Primeira gravação mede a criação/crescimento do buffer; as próximas isolam atualização.
+        let started = Instant::now();
+        renderer.update_zombies(&device, &queue, &vertices);
+        let submit = queue.submit(std::iter::empty::<wgpu::CommandBuffer>());
+        wait_gpu(&device, submit)?;
+        let buffer_initialization_ms = ms(started.elapsed());
+
+        let mut enqueue_samples = Vec::with_capacity(repeats);
+        let mut upload_samples = Vec::with_capacity(repeats);
+        for _ in 0..repeats {
+            let total_started = Instant::now();
+            let enqueue_started = Instant::now();
+            renderer.update_zombies(&device, &queue, &vertices);
+            enqueue_samples.push(enqueue_started.elapsed());
+            let submit = queue.submit(std::iter::empty::<wgpu::CommandBuffer>());
+            wait_gpu(&device, submit)?;
+            upload_samples.push(total_started.elapsed());
+        }
+
+        let warmup = renderer.render_offscreen(&device, &queue, &target_view, view_projection);
+        wait_gpu(&device, warmup)?;
+        let mut gpu_frames = Vec::with_capacity(repeats);
+        for _ in 0..repeats {
+            let started = Instant::now();
+            let submit = renderer.render_offscreen(&device, &queue, &target_view, view_projection);
+            wait_gpu(&device, submit)?;
+            gpu_frames.push(started.elapsed());
+        }
+
+        system.refresh_memory();
+        if let Some(pid) = pid { system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true); }
+        let process_ram = pid.and_then(|p| system.process(p).map(|proc| proc.memory())).unwrap_or_default();
+
+        let spawn_ms = median_ms(&spawn_samples);
+        let flow_median = median_ms(&flow_build);
+        let flow_p95 = percentile_ms(&flow_build, 95);
+        let move_median = median_ms(&movement);
+        let move_p95 = percentile_ms(&movement, 95);
+        let move_max = max_ms(&movement);
+        let move_ns_per_zombie = if count == 0 { 0.0 } else { move_median * 1_000_000.0 / count as f64 };
+        let geometry_median = median_ms(&geometry);
+        let geometry_p95 = percentile_ms(&geometry, 95);
+        let geometry_max = max_ms(&geometry);
+        let enqueue_median = median_ms(&enqueue_samples);
+        let upload_median = median_ms(&upload_samples);
+        let gpu_frame_median = median_ms(&gpu_frames);
+        let gpu_frame_p95 = percentile_ms(&gpu_frames, 95);
+        let equivalent_fps = if gpu_frame_median > 0.0 { 1000.0 / gpu_frame_median } else { 0.0 };
+
+        let row = format!(
+            "{},{},{},{},{},{},{},{:.3},{},{},{},{},{},{},{},{},{},{},{:.3},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{:.3},{},{:.3},{:.3},{:.2},{}",
+            count, terrain.mode_name(), terrain.seed(), shape.width_blocks, shape.depth_blocks,
+            shape.height_blocks, world.chunk_count(), world_generation_ms, repeats, FRAMES,
+            flow_cells, simulation_bytes, entity_bytes, flow_bytes, vertex_count, triangle_count,
+            vertex_data_bytes, vertex_capacity_bytes, spawn_ms, flow_build.len(), flow_median,
+            flow_p95, move_median, move_p95, move_max, move_ns_per_zombie, geometry_median,
+            geometry_p95, geometry_max, csv_escape(&adapter_info.name),
+            format!("{:?}", adapter_info.backend), buffer_initialization_ms, enqueue_median,
+            upload_median, renderer.zombie_buffer_capacity_bytes(), gpu_frame_median,
+            gpu_frame_p95, equivalent_fps, process_ram
+        );
+        println!("{row}");
+        writeln!(csv, "{row}").map_err(|e| format!("Erro ao gravar linha: {e}"))?;
+    }
+
+    csv.flush().map_err(|e| format!("Erro ao finalizar benchmark_zombies.csv: {e}"))?;
+    eprintln!("[benchmark-zombies] concluído; resultados em benchmark_zombies.csv; GPU={} ({:?}).", adapter_info.name, adapter_info.backend);
+    drop(renderer); drop(queue); drop(device); drop(adapter); drop(instance);
+    Ok(())
+}
+
+async fn create_gpu() -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
+    let backends = wgpu::Backends::from_env().unwrap_or(if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() });
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+    let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance, compatible_surface: None,
+        force_fallback_adapter: false, ..Default::default()
+    }).await.map_err(|e| format!("Adaptador GPU indisponível: {e}"))?;
+    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { label: Some("zombie-benchmark-device"), ..Default::default() })
+        .await.map_err(|e| format!("Falha ao criar dispositivo GPU: {e}"))?;
+    Ok((instance, adapter, device, queue))
+}
+
+fn camera_matrix() -> Mat4 {
+    let eye = Vec3::new(170.0, 145.0, 170.0);
+    let target = Vec3::new(0.0, 18.0, 0.0);
+    let view = rh::view::look_at_mat4(eye, target, Vec3::Y);
+    let projection = rh::proj::directx::perspective(48.0_f32.to_radians(), WIDTH as f32 / HEIGHT as f32, 0.1, 600.0);
+    projection * view
+}
+
+fn wait_gpu(device: &wgpu::Device, submission: wgpu::SubmissionIndex) -> Result<(), String> {
+    device.poll(wgpu::PollType::Wait { submission_index: Some(submission), timeout: Some(GPU_TIMEOUT) })
+        .map_err(|e| format!("Etapa GPU não concluiu: {e}"))?;
+    Ok(())
+}
+
+fn ms(duration: Duration) -> f64 { duration.as_secs_f64() * 1000.0 }
+
+fn median_ms(samples: &[Duration]) -> f64 {
+    if samples.is_empty() { return 0.0; }
+    let mut v = samples.to_vec(); v.sort_unstable();
+    let m = v.len() / 2;
+    ms(if v.len() % 2 == 0 { (v[m - 1] + v[m]) / 2 } else { v[m] })
+}
+
+fn percentile_ms(samples: &[Duration], percentile: usize) -> f64 {
+    if samples.is_empty() { return 0.0; }
+    let mut v = samples.to_vec(); v.sort_unstable();
+    let index = (percentile.clamp(1, 100) * v.len()).div_ceil(100).saturating_sub(1);
+    ms(v[index])
+}
+
+fn max_ms(samples: &[Duration]) -> f64 {
+    ms(samples.iter().copied().max().unwrap_or_default())
+}
+
+fn csv_escape(value: &str) -> String { value.replace(',', "_").replace('"', "_") }

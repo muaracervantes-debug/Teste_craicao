@@ -129,7 +129,7 @@ pub(super) fn run(_repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Stri
         );
 
         let row = format!(
-            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},0",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{},0",
             step + 1,
             offset_x,
             offset_z,

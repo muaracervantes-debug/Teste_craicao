@@ -240,17 +240,16 @@ impl ZombieSimulation {
             (target.z / GRID_SPACING).floor() as i32,
         );
 
-        let flow_field_build = if self.flow_refresh >= FLOW_REFRESH
-            || target_cell != self.last_target_cell
-        {
-            let started = std::time::Instant::now();
-            self.flow_field = FlowField::build(world, config, target);
-            self.flow_refresh = Duration::ZERO;
-            self.last_target_cell = target_cell;
-            started.elapsed()
-        } else {
-            Duration::ZERO
-        };
+        let flow_field_build =
+            if self.flow_refresh >= FLOW_REFRESH || target_cell != self.last_target_cell {
+                let started = std::time::Instant::now();
+                self.flow_field = FlowField::build(world, config, target);
+                self.flow_refresh = Duration::ZERO;
+                self.last_target_cell = target_cell;
+                started.elapsed()
+            } else {
+                Duration::ZERO
+            };
 
         let movement_started = std::time::Instant::now();
         for zombie in &mut self.zombies {
@@ -389,10 +388,12 @@ mod tests {
         first.build_vertices(&mut first_vertices);
         second.build_vertices(&mut second_vertices);
 
-        assert!(first_vertices
-            .iter()
-            .zip(&second_vertices)
-            .any(|(first, second)| first.position != second.position));
+        assert!(
+            first_vertices
+                .iter()
+                .zip(&second_vertices)
+                .any(|(first, second)| first.position != second.position)
+        );
     }
 
     #[test]
@@ -407,6 +408,10 @@ mod tests {
         append_player_disc(&world, Vec3::new(4.0, 1.0, 4.0), &mut vertices);
 
         assert_eq!(vertices.len(), DISC_SEGMENTS * 3);
-        assert!(vertices.iter().all(|vertex| vertex.color == [0.025, 0.055, 0.22]));
+        assert!(
+            vertices
+                .iter()
+                .all(|vertex| vertex.color == [0.025, 0.055, 0.22])
+        );
     }
 }

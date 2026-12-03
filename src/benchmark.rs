@@ -560,6 +560,12 @@ pub fn run_zombies(repeats: usize) -> Result<(), String> {
     zombies::run(repeats, terrain)
 }
 
+/// Compara solvers de colisão, pressão local e resposta a paredes.
+pub fn run_zombie_crowd(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    zombies::run_crowd_comparison(repeats, terrain)
+}
+
 /// Compara cinco tamanhos de célula na grade espacial dos zumbis.
 pub fn run_zombie_grid(repeats: usize) -> Result<(), String> {
     let terrain = BenchmarkTerrain::from_env()?;

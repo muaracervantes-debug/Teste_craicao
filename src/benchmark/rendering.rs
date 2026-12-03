@@ -124,22 +124,13 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             }
 
             // Uma execução de aquecimento, descartada das estatísticas.
-            let warmup = renderer.render_offscreen(
-                &device,
-                &queue,
-                &color_view,
-                view_projection,
-            );
+            let warmup = renderer.render_offscreen(&device, &queue, &color_view, view_projection);
             wait_for_gpu(&device, warmup)?;
 
             for frame in 0..repeats {
                 let started = Instant::now();
-                let submission = renderer.render_offscreen(
-                    &device,
-                    &queue,
-                    &color_view,
-                    view_projection,
-                );
+                let submission =
+                    renderer.render_offscreen(&device, &queue, &color_view, view_projection);
                 wait_for_gpu(&device, submission)?;
                 frame_samples.push(started.elapsed());
                 eprintln!(
@@ -154,7 +145,11 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
             let mesh_ms = median(mesh_samples).as_secs_f64() * 1000.0;
             let upload_ms = median(upload_samples).as_secs_f64() * 1000.0;
             let frame_ms = median(frame_samples).as_secs_f64() * 1000.0;
-            let equivalent_fps = if frame_ms > 0.0 { 1000.0 / frame_ms } else { 0.0 };
+            let equivalent_fps = if frame_ms > 0.0 {
+                1000.0 / frame_ms
+            } else {
+                0.0
+            };
             let row = format!(
                 "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{:.2}",
                 radius,
@@ -185,15 +180,16 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
                 equivalent_fps
             );
             println!("{row}");
-            writeln!(csv, "{row}").map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
+            writeln!(csv, "{row}")
+                .map_err(|error| format!("Erro ao escrever resultado: {error}"))?;
         }
     }
 
-    csv.flush().map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
+    csv.flush()
+        .map_err(|error| format!("Erro ao finalizar CSV: {error}"))?;
     eprintln!(
         "[benchmark-rendering] adaptador={} backend={:?}; resultados em benchmark_rendering.csv",
-        adapter_info.name,
-        adapter_info.backend
+        adapter_info.name, adapter_info.backend
     );
     drop(renderer);
     drop(queue);
@@ -203,10 +199,8 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
     Ok(())
 }
 
-async fn create_device() -> Result<
-    (wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue),
-    String,
-> {
+async fn create_device()
+-> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
     let default_backends = if cfg!(target_os = "windows") {
         wgpu::Backends::DX12
     } else {
@@ -225,14 +219,18 @@ async fn create_device() -> Result<
             ..Default::default()
         })
         .await
-        .map_err(|error| format!("Não foi possível encontrar adaptador para renderização: {error}"))?;
+        .map_err(|error| {
+            format!("Não foi possível encontrar adaptador para renderização: {error}")
+        })?;
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("terrain-render-benchmark-device"),
             ..Default::default()
         })
         .await
-        .map_err(|error| format!("Não foi possível criar dispositivo para renderização: {error}"))?;
+        .map_err(|error| {
+            format!("Não foi possível criar dispositivo para renderização: {error}")
+        })?;
     Ok((instance, adapter, device, queue))
 }
 
@@ -269,22 +267,24 @@ mod tests {
 
     #[test]
     fn render_camera_matrix_is_finite() {
-        assert!(camera_matrix().to_cols_array().iter().all(|value| value.is_finite()));
+        assert!(
+            camera_matrix()
+                .to_cols_array()
+                .iter()
+                .all(|value| value.is_finite())
+        );
     }
 
     #[test]
     fn visible_radius_counts_expected_chunks_in_benchmark_world() {
-        let shape = super::super::BenchmarkTerrain::new(
-            crate::world::TerrainMode::Flat,
-            2026,
-            None,
-        )
-        .world_shape(WorldConfig {
-            chunk_size: 16,
-            layer_height: 64,
-            chunk_radius: 1,
-        })
-        .unwrap();
+        let shape =
+            super::super::BenchmarkTerrain::new(crate::world::TerrainMode::Flat, 2026, None)
+                .world_shape(WorldConfig {
+                    chunk_size: 16,
+                    layer_height: 64,
+                    chunk_radius: 1,
+                })
+                .unwrap();
         assert_eq!(shape.total_chunks(), 256);
         let counts: Vec<usize> = RADII
             .iter()

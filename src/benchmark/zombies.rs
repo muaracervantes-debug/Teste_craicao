@@ -104,8 +104,7 @@ pub(super) fn run(repeats: usize, terrain: BenchmarkTerrain) -> Result<(), Strin
 
         let instance_count = instances.len();
         let quad_vertex_invocations = instance_count * 6;
-        let instance_data_bytes =
-            instance_count * std::mem::size_of::<ZombieRenderInstance>();
+        let instance_data_bytes = instance_count * std::mem::size_of::<ZombieRenderInstance>();
         let instance_capacity_bytes =
             instances.capacity() * std::mem::size_of::<ZombieRenderInstance>();
         let entity_bytes = simulation.entity_memory_bytes();

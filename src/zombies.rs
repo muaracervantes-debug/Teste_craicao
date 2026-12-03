@@ -205,12 +205,10 @@ struct SpatialGrid {
 
 impl SpatialGrid {
     fn new(flow: &FlowField) -> Self {
-        let width = (((flow.width.saturating_sub(1)) as f32 * GRID_SPACING)
-            / SPATIAL_CELL_SIZE)
+        let width = (((flow.width.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE)
             .ceil() as usize
             + 1;
-        let height = (((flow.height.saturating_sub(1)) as f32 * GRID_SPACING)
-            / SPATIAL_CELL_SIZE)
+        let height = (((flow.height.saturating_sub(1)) as f32 * GRID_SPACING) / SPATIAL_CELL_SIZE)
             .ceil() as usize
             + 1;
 
@@ -283,12 +281,7 @@ impl SpatialGrid {
 
         // O diâmetro atual (0,84) é menor que a célula (4,0), então
         // pares em colisão só podem estar na mesma célula ou em uma das oito adjacentes.
-        const FORWARD_NEIGHBORS: [(isize, isize); 4] = [
-            (1, -1),
-            (0, 1),
-            (1, 0),
-            (1, 1),
-        ];
+        const FORWARD_NEIGHBORS: [(isize, isize); 4] = [(1, -1), (0, 1), (1, 0), (1, 1)];
         debug_assert!(ZOMBIE_RADIUS * 2.0 <= SPATIAL_CELL_SIZE);
 
         for cell_z in 0..self.height {
@@ -300,12 +293,7 @@ impl SpatialGrid {
                 for a in 0..current.len() {
                     for b in (a + 1)..current.len() {
                         accumulate_collision_pair(
-                            zombies,
-                            offsets,
-                            current[a],
-                            current[b],
-                            response,
-                            &mut stats,
+                            zombies, offsets, current[a], current[b], response, &mut stats,
                         );
                     }
                 }
@@ -322,19 +310,11 @@ impl SpatialGrid {
                         continue;
                     }
 
-                    let neighbor_index =
-                        neighbor_z as usize * self.width + neighbor_x as usize;
+                    let neighbor_index = neighbor_z as usize * self.width + neighbor_x as usize;
                     let neighbor = &self.cells[neighbor_index];
                     for &a in current {
                         for &b in neighbor {
-                            accumulate_collision_pair(
-                                zombies,
-                                offsets,
-                                a,
-                                b,
-                                response,
-                                &mut stats,
-                            );
+                            accumulate_collision_pair(zombies, offsets, a, b, response, &mut stats);
                         }
                     }
                 }
@@ -516,11 +496,13 @@ impl ZombieSimulation {
         let collision_response =
             1.0 - (1.0 - COLLISION_RESPONSE_PER_60HZ_FRAME).powf(frame_scale);
         let max_collision_push = MAX_COLLISION_PUSH_SPEED * delta_seconds.max(0.0);
-        let collision_stats = self.spatial_grid.accumulate_collision_offsets(
-            &self.zombies,
-            &mut self.collision_offsets,
-            collision_response,
-        );
+        let collision_stats = self
+            .spatial_grid
+            .accumulate_collision_offsets(
+                &self.zombies,
+                &mut self.collision_offsets,
+                collision_response,
+            );
         for (zombie, offset) in self
             .zombies
             .iter_mut()
@@ -663,19 +645,20 @@ mod tests {
             chunk_radius: 2,
         };
         let world = generate_world(config);
-        let mut simulation =
-            ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 2);
+        let mut simulation = ZombieSimulation::new(&world, config, Vec3::new(4.0, 1.0, 4.0), 2);
 
         simulation.zombies[0].position = Vec3::new(3.9, 1.0, 2.0);
         simulation.zombies[1].position = Vec3::new(4.1, 1.0, 2.0);
         simulation.spatial_grid.rebuild(&simulation.zombies);
 
         let before = simulation.zombies[1].position.x - simulation.zombies[0].position.x;
-        let stats = simulation.spatial_grid.accumulate_collision_offsets(
-            &simulation.zombies,
-            &mut simulation.collision_offsets,
-            COLLISION_RESPONSE_PER_60HZ_FRAME,
-        );
+        let stats = simulation
+            .spatial_grid
+            .accumulate_collision_offsets(
+                &simulation.zombies,
+                &mut simulation.collision_offsets,
+                COLLISION_RESPONSE_PER_60HZ_FRAME,
+            );
         for (zombie, offset) in simulation
             .zombies
             .iter_mut()
@@ -708,11 +691,13 @@ mod tests {
         simulation.zombies[1].position = Vec3::new(2.0, 1.0, 2.0);
         simulation.spatial_grid.rebuild(&simulation.zombies);
 
-        let stats = simulation.spatial_grid.accumulate_collision_offsets(
-            &simulation.zombies,
-            &mut simulation.collision_offsets,
-            COLLISION_RESPONSE_PER_60HZ_FRAME,
-        );
+        let stats = simulation
+            .spatial_grid
+            .accumulate_collision_offsets(
+                &simulation.zombies,
+                &mut simulation.collision_offsets,
+                COLLISION_RESPONSE_PER_60HZ_FRAME,
+            );
 
         assert_eq!(stats.overlapping_pairs, 1);
         assert!(simulation.collision_offsets[0].is_finite());

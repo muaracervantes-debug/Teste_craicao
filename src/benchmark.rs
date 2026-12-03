@@ -8,6 +8,7 @@ mod rendering;
 mod stability;
 mod streaming;
 mod terrain_profiles;
+mod zombies;
 mod updates;
 
 use std::{
@@ -551,6 +552,12 @@ pub fn run_stability() -> Result<(), String> {
 pub fn run_gpu(repeats: usize) -> Result<(), String> {
     let terrain = BenchmarkTerrain::from_env()?;
     gpu::run(repeats, terrain)
+}
+
+/// Mede spawn, navegação, movimento, geometria, upload e renderização de zumbis.
+pub fn run_zombies(repeats: usize) -> Result<(), String> {
+    let terrain = BenchmarkTerrain::from_env()?;
+    zombies::run(repeats, terrain)
 }
 
 pub fn run_memory(repeats: usize) -> Result<(), String> {

@@ -262,11 +262,20 @@ impl ZombieSimulation {
         }
     }
 
+    /// Memória aproximada das entidades, sem metadados do alocador.
+    pub fn entity_memory_bytes(&self) -> usize {
+        self.zombies.capacity() * std::mem::size_of::<Zombie>()
+    }
+
+    /// Memória aproximada dos vetores do Flow Field, sem metadados do alocador.
+    pub fn flow_field_memory_bytes(&self) -> usize {
+        self.flow_field.surface_heights.capacity() * std::mem::size_of::<f32>()
+            + self.flow_field.directions.capacity() * std::mem::size_of::<Vec2>()
+    }
+
     /// Memória aproximada dos dados próprios da simulação, sem o alocador.
     pub fn estimated_memory_bytes(&self) -> usize {
-        self.zombies.capacity() * std::mem::size_of::<Zombie>()
-            + self.flow_field.surface_heights.capacity() * std::mem::size_of::<f32>()
-            + self.flow_field.directions.capacity() * std::mem::size_of::<Vec2>()
+        self.entity_memory_bytes() + self.flow_field_memory_bytes()
     }
 
     pub fn flow_field_cell_count(&self) -> usize {
